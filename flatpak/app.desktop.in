@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=PagiSeal
+GenericName=PDF Viewer and Editor
+GenericName[ja]=PDF の閲覧・編集
+Comment=View and edit PDF documents
+Comment[ja]=PDF を見る・書き込む・整理する
+Exec=pagiseal %F
+Icon=@PAGISEAL_APP_ID@
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=@PAGISEAL_APP_ID@

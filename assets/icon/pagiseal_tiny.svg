@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>PagiSeal (tiny)</title>
+  <rect width="512" height="512" rx="64" fill="#0E7268"/>
+  <path d="M80 32H272L376 136V464A16 16 0 0 1 360 480H80A16 16 0 0 1 64 464V48A16 16 0 0 1 80 32Z" fill="#FFFFFF"/>
+  <path d="M272 32L376 136H272Z" fill="#A9D3CE"/>
+  <circle cx="336" cy="336" r="176" fill="#0E7268"/>
+  <circle cx="336" cy="336" r="144" fill="#D2301F"/>
+</svg>

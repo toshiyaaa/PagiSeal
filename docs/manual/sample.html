@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- 使い方ガイドの画像に使う見本の書類。内容はすべて架空。scripts/windows/build-manual.ps1 -Sample で sample.pdf にする -->
+<html lang="ja"><head><meta charset="utf-8"><title>秋の交流会のご案内</title>
+<style>
+@font-face { font-family: M; src: url(../../resources/fonts/BIZUDMincho-Regular.ttf); }
+@font-face { font-family: M; font-weight: bold; src: url(../../resources/fonts/BIZUDMincho-Bold.ttf); }
+@font-face { font-family: G; src: url(../../resources/fonts/BIZUDGothic-Regular.ttf); }
+@font-face { font-family: G; font-weight: bold; src: url(../../resources/fonts/BIZUDGothic-Bold.ttf); }
+@page { size: 210mm 297mm; margin: 0; }
+* { box-sizing: border-box; } body { margin: 0; font: 11.5pt/1.9 M; color: #111; }
+section { position: relative; width: 210mm; height: 296.5mm; padding: 24mm 24mm; overflow: hidden; break-after: page; }
+section:last-child { break-after: auto; }
+h1 { font: bold 20pt/1.4 G; text-align: center; margin: 12mm 0 10mm; } p { margin: 0 0 4mm; } .r { text-align: right; }
+table { border-collapse: collapse; width: 100%; margin: 6mm 0; } td, th { border: 0.3mm solid #333; padding: 2mm 4mm; text-align: left; } th { font: bold 11pt/1.8 G; background: #eef2f2; width: 34mm; print-color-adjust: exact; }
+.abs { position: absolute; white-space: nowrap; } .box { position: absolute; width: 4.5mm; height: 4.5mm; border: 0.35mm solid #111; } .line { position: absolute; border-bottom: 0.3mm solid #111; }
+.v { writing-mode: vertical-rl; height: 240mm; font-size: 13.5pt; line-height: 2.1; } .v h1 { text-align: left; margin: 0 0 0 8mm; font-family: M; }
+</style></head><body>
+<section>
+<p class="r">令和8年10月1日</p><p>会員の皆さま</p><p class="r">みほん文化センター<br>交流会係</p>
+<h1>秋の交流会のご案内</h1>
+<p>　日ごろより、センターの活動にご協力いただき、ありがとうございます。今年も、秋の交流会を次のとおり開きます。お誘い合わせのうえ、ぜひご参加ください。</p>
+<table><tr><th>日時</th><td>11月14日（土）　午後1時30分から4時まで</td></tr><tr><th>場所</th><td>みほん文化センター　2階　大会議室</td></tr><tr><th>参加費</th><td>1人　500円（お茶とお菓子の代金）</td></tr><tr><th>申し込み</th><td>次のページの申込書に書いて、受付へお出しください</td></tr></table>
+<p>　当日は、写真の展示と、会員による発表を予定しています。発表を希望する方は、10月20日までに係へお知らせください。</p>
+<p class="r">以上</p>
+</section>
+<section>
+<h1>参加申込書</h1>
+<div class="abs" style="left:24mm;top:66mm">お名前</div><div class="line" style="left:50mm;top:74mm;width:80mm"></div>
+<div class="abs" style="left:24mm;top:82mm">連絡先</div><div class="line" style="left:50mm;top:90mm;width:80mm"></div>
+<div class="abs" style="left:24mm;top:104mm">参加する内容（当てはまるものに印を付けてください）</div>
+<div class="box" style="left:28mm;top:118mm"></div><div class="abs" style="left:36mm;top:116mm">写真の展示を見る</div>
+<div class="box" style="left:28mm;top:130mm"></div><div class="abs" style="left:36mm;top:128mm">発表を聞く</div>
+<div class="box" style="left:28mm;top:142mm"></div><div class="abs" style="left:36mm;top:140mm">発表をする</div>
+<div class="abs" style="left:24mm;top:158mm">昼食　　　必要　・　不要</div>
+<div class="abs" style="left:24mm;top:176mm">ご意見</div><div class="box" style="left:24mm;top:186mm;width:162mm;height:40mm"></div>
+<div class="abs" style="left:140mm;top:240mm">受付</div><div class="box" style="left:152mm;top:236mm;width:30mm;height:30mm"></div>
+</section>
+<section><div class="v"><h1>秋の便り</h1>
+<p>　庭の柿の実が、少しずつ色づいてきました。朝晩は涼しく、散歩の気持ちよい季節です。</p>
+<p>　センターの中庭では、会員の皆さんが春に植えた花が咲いています。交流会の日には、ぜひ庭にもお立ち寄りください。</p>
+<p>　写真の展示には、今年も多くの作品が集まりました。夏の海、祭りの夜、遠くの山。どの一枚にも、撮った人の思い出があります。</p></div></section>
+</body></html>

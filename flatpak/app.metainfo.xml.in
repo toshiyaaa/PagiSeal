@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@PAGISEAL_APP_ID@</id>
+  <name>PagiSeal</name>
+  <summary>View and edit PDF documents</summary>
+  <summary xml:lang="ja">PDF を見る・書き込む・整理する</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <description>
+    <p>A PDF application designed for Japanese documents.</p>
+    <p xml:lang="ja">日本語の書類のために作った PDF アプリです。</p>
+  </description>
+  <launchable type="desktop-id">@PAGISEAL_APP_ID@.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@PROJECT_VERSION@" date="2026-12-13"/>
+  </releases>
+</component>

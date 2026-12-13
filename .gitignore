@@ -1,0 +1,24 @@
+# ビルドの出力
+/build/
+/build-*/
+/out/
+/.vs/
+/.vscode/
+*.user
+CMakeUserPresets.json
+*.flatpak
+
+# 確認用の実際の書類・保存版（公開しない）
+/samples-local/
+/snapshots/
+
+# 開発の内部資料（公開しない）
+/CLAUDE.md
+/REQUIREMENTS.md
+
+# 鍵と証明書（置かないこと。念のため）
+*.pfx
+*.p12
+*.key
+*.asc
+*.gpg
