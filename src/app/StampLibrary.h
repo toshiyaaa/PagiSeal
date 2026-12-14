@@ -11,6 +11,7 @@ class StampLibrary : public QObject {
     Q_OBJECT
 public:
     explicit StampLibrary(QObject* parent = nullptr);
+    ~StampLibrary() override;
 
     // 自作と内蔵のすべて
     std::vector<stamp::StampTemplate> all() const;
@@ -39,6 +40,7 @@ signals:
 
 private:
     void load();
+    void announce(); // すべてのウィンドウの一覧を、今の内容にする
     QString folder() const;
     std::vector<stamp::StampTemplate> m_own;
 };

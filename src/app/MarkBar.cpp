@@ -90,6 +90,7 @@ MarkBar::MarkBar(QWidget* parent) : ToolStrip(parent)
             a->setIconText(names[i].second);
         a->setCheckable(true);
         a->setData(i);
+        a->setObjectName(QStringLiteral("mark-") + kIcons[i]);
         m_group->addAction(a);
         m_tools.append(a);
         connect(a, &QAction::triggered, this, [this, i] { choose(Tool(i)); });

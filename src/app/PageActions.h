@@ -22,7 +22,7 @@ public:
     void fill(QMenu* menu) const;
     const std::vector<QAction*>& actions() const { return m_actions; }
     void refreshIcons();
-    void attach(DocumentTab* tab); // サムネイルの操作をつなぐ
+    void attach(DocumentTab* tab, QObject* link); // サムネイルの操作をつなぐ。link を消すと外れる
 
 signals:
     void openRequested(const QString& path); // 作った PDF を開く

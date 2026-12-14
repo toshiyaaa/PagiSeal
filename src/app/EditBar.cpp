@@ -283,6 +283,7 @@ EditBar::EditBar(std::function<ToolContext()> tools, QWidget* parent) : ToolStri
 QAction* EditBar::add(std::vector<QAction*>& group, const QString& text, const QString& icon, const std::function<void()>& run)
 {
     auto* action = new QAction(text, this);
+    action->setObjectName("edit-" + icon);
     addTool(action);
     m_icons.emplace_back(action, icon);
     group.push_back(action);
@@ -305,12 +306,12 @@ void EditBar::refreshIcons()
         button->setIcon(theme::icon(name));
 }
 
-void EditBar::attach(PageView* view)
+void EditBar::attach(PageView* view, QObject* link)
 {
     EditLayer* edit = view->editing();
-    connect(edit, &EditLayer::fieldEditRequested, this, [this](int page, const pdf::Field& f) { editField(m_tools(), page, f); });
-    connect(edit, &EditLayer::linkEditRequested, this, [this](int page, const pdf::Link& l) { editLink(m_tools(), page, l); });
-    connect(edit, &EditLayer::imageReplaceRequested, this, [this, edit] {
+    connect(edit, &EditLayer::fieldEditRequested, link, [this](int page, const pdf::Field& f) { editField(m_tools(), page, f); });
+    connect(edit, &EditLayer::linkEditRequested, link, [this](int page, const pdf::Link& l) { editLink(m_tools(), page, l); });
+    connect(edit, &EditLayer::imageReplaceRequested, link, [this, edit] {
         const QString file = QFileDialog::getOpenFileName(this, tr("差し替える画像"), {}, imageFilter());
         if (file.isEmpty())
             return;
@@ -323,7 +324,7 @@ void EditBar::attach(PageView* view)
             QMessageBox::warning(this, tr("画像"), QString::fromUtf8(e.what()));
         }
     });
-    connect(edit, &EditLayer::imageCopyRequested, this, [this, edit] {
+    connect(edit, &EditLayer::imageCopyRequested, link, [this, edit] {
         const pdf::PageImage* image = edit->selectedImage();
         if (!image)
             return;
@@ -335,7 +336,7 @@ void EditBar::attach(PageView* view)
         else if (!copyToClipboard(picture))
             QMessageBox::warning(this, tr("画像"), tr("ほかのアプリがクリップボードを使っているため、コピーできませんでした。もう一度お試しください"));
     });
-    connect(edit, &EditLayer::imageExportRequested, this, [this, edit] {
+    connect(edit, &EditLayer::imageExportRequested, link, [this, edit] {
         const pdf::PageImage* image = edit->selectedImage();
         const ToolContext tools = m_tools();
         if (!image)
@@ -369,7 +370,11 @@ void EditBar::setView(PageView* view)
     m_view = view;
     if (view) {
         view->editing()->setStyleTools(m_panel, m_format);
-        connect(view->editing(), &EditLayer::typingChanged, m_color, [this] { mirror(); });
+        connect(view->editing(), &EditLayer::typingChanged, m_color, [this] {
+            mirror();
+            updateHint();
+        });
+        connect(view->editing(), &EditLayer::changed, m_color, [this] { updateHint(); });
         connect(view->editing(), &EditLayer::modeChanged, m_color, [this] { sync(); });
         connect(view->editing(), &EditLayer::selectionChanged, m_color, [this] { showSelection(); });
     }
@@ -396,6 +401,16 @@ void EditBar::sync()
     showSelection();
 }
 
+// 次に何をすればよいかを、今の状態に合わせて出す
+void EditBar::updateHint()
+{
+    const EditLayer* edit = m_view ? m_view->editing() : nullptr;
+    const bool line = edit && edit->selectedLine();
+    m_contentHint->setText(theme::note(edit && edit->placingText() ? tr("文字を足したい場所をクリックします。もとの文字の上なら、その場所に続けて打てます。")
+                                       : edit && edit->isTyping() ? tr("文字を打ち、終わったら［決定］を押します。")
+                                       : line ? tr("もう一度クリックすると、文字を直せます。") : tr("紙面の文字をクリックして選び、もう一度クリックすると直せます。")));
+}
+
 void EditBar::showSelection()
 {
     m_fieldSettings->setEnabled(m_view && m_view->editing()->selectedField());
@@ -404,7 +419,7 @@ void EditBar::showSelection()
     m_pitch->setEnabled(paragraph);
     for (QToolButton* b : m_alignButtons)
         b->setEnabled(paragraph);
-    m_contentHint->setText(theme::note(line ? tr("もう一度クリックすると、文字を直せます。") : tr("紙面の文字をクリックして選び、もう一度クリックすると直せます。")));
+    updateHint();
     m_formHint->setText(theme::note(m_view && m_view->editing()->selectedField() ? tr("選んでいる欄は、上の［欄の設定］で名前や大きさを変えられます。Delete キーで消せます。")
                                                                      : tr("上の道具を選び、欄を置きたい場所をマウスで囲みます。\n\n置いた欄は、クリックで選んで動かせます。")));
     m_writing->setVertical(line ? line->vertical : m_newVertical);

@@ -14,6 +14,16 @@
   <url type="homepage">@PAGISEAL_HOMEPAGE@</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@PROJECT_VERSION@" date="2026-12-14"/>
+    <release version="@PROJECT_VERSION@" date="2026-12-14">
+      <description>
+        <ul>
+          <li>ほかのファイルを開くと、同じ画面のタブで開くようにした。タブは別のウィンドウに移せる</li>
+          <li>ボタンの並び・種類・大きさを変えられるようにした</li>
+          <li>右の設定の欄と、道具の列をしまうボタンを加えた</li>
+          <li>もとの文字の上をクリックして、その場所に文字を足せるようにした</li>
+          <li>全画面にしたとき、戻り方を出すようにした</li>
+        </ul>
+      </description>
+    </release>
   </releases>
 </component>

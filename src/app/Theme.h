@@ -37,6 +37,11 @@ void saveTextSize(int size);
 // resources/icons の線画を、画面の色で描いたアイコン
 QIcon icon(const QString& name);
 
+// 道具の列のボタンの絵の大きさ。0 = 小さい、1 = 標準、2 = 大きい
+int savedIconSize();
+void saveIconSize(int size);
+int toolIcon();
+
 constexpr int kToolIcon = 26;
 constexpr int kPageMargin = 14;
 constexpr int kPadding = 12;

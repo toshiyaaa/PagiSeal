@@ -67,6 +67,7 @@ public:
     bool paragraphMode() const { return m_paragraph; }
     void startAddingText(const ContentStyle& style); // 次にクリックした場所に書く
     void restyle(const LineStyle& style); // 新しい文字を入力しているときは、その文字を変える
+    bool placingText() const { return m_placing.has_value(); } // 書く場所のクリックを待っている
     bool addingText() const { return m_input && m_input->kind == Kind::None; }
     void setVerticalText(bool on); // 入力している文字か、選んでいる行の向きを変える
     // panel と bar を操作している間は、入力を終わらせない。bar は、入力している間だけ入力欄のそばに出す
@@ -152,7 +153,7 @@ private:
     QRectF selectedArea() const;
     void select(Kind kind, int page, int index);
     void startField(int page, const pdf::Field& field);
-    void startLine(int page, int index);
+    void startLine(int page, int index, std::optional<QPointF> at = {}); // at を渡すと、そこにカーソルを置く
     void startInput(Input input, const QString& text);
     void commitLine(const Input& input, const QString& text);
     void stepField(int page, int id, int direction);

@@ -43,6 +43,7 @@ public:
     QString perform(std::function<void(pdf::Document&)> task);
     bool changedOutside() const; // 開いたあとに、ほかのアプリがファイルを書き換えた
     QString password() const;
+    bool isBusy() const { return m_busy; } // 保存などの終わりを待っている
     bool isOpen() const { return m_info != nullptr; }
     const DocumentInfo* info() const { return m_info.get(); }
     PageView* view() const { return m_view; }

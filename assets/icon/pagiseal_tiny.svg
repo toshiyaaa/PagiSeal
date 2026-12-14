@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="512" height="512">
   <title>PagiSeal (tiny)</title>
-  <rect width="512" height="512" rx="64" fill="#0E7268"/>
-  <path d="M80 32H272L376 136V464A16 16 0 0 1 360 480H80A16 16 0 0 1 64 464V48A16 16 0 0 1 80 32Z" fill="#FFFFFF"/>
-  <path d="M272 32L376 136H272Z" fill="#A9D3CE"/>
-  <circle cx="336" cy="336" r="176" fill="#0E7268"/>
-  <circle cx="336" cy="336" r="144" fill="#D2301F"/>
+  <path d="M2.500 .5H10.500L13.500 3.500V15.500H2.500Z" fill="#FFFFFF" stroke="#0E7268"/>
+  <path d="M10.500 .5V3.500H13.500Z" fill="#A9D3CE" stroke="#0E7268"/>
+  <rect x="1" y="5" width="15" height="7" fill="#D2301F"/>
+  <path d="M3 6h1v1h-1zM4 6h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM3 9h1v1h-1zM3 10h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM7 8h1v1h-1zM9 8h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM11 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM11 7h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM11 9h1v1h-1zM11 10h1v1h-1z" fill="#FFFFFF" shape-rendering="crispEdges"/>
 </svg>

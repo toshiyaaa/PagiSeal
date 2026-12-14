@@ -4,6 +4,7 @@
 #include "app/RecentList.h"
 #include "app/MarkPanel.h"
 #include "app/DocumentTab.h"
+#include "app/DocumentTabs.h"
 #include "app/MainWindow.h"
 #include "app/PageLayout.h"
 #include "app/BatchTools.h"
@@ -40,6 +41,8 @@
 #include "app/StampLibrary.h"
 #include "app/StampPanel.h"
 #include "app/ToolStrip.h"
+#include "app/ToolbarDialog.h"
+#include "platform/SingleInstance.h"
 #include "core/stamp/DateText.h"
 #include "core/stamp/StampTemplate.h"
 
@@ -2001,7 +2004,8 @@ private slots:
               "コピーした画像から PDF を作る…", "ほかの形式に変換…", "長期保存用（PDF/A）で保存…", "添付ファイル…", "文書の情報…", "印刷", "閉じる", "終了", "元に戻す", "やり直す", "コピー",
               "このページの文字をすべて選択", "範囲を画像としてコピー", "言葉を探す", "次の結果", "前の結果", "フォルダの中の PDF を検索…", "文字と画像を直す", "文字を探して置き換え…", "画像を入れる…",
               "リンクを作る…", "Word に変換して大きく書き直す…", "大きくする", "小さくする", "100%", "横幅に合わせる", "ページ全体を見る", "1 ページずつ", "見開き", "見開き（表紙は 1 ページ）",
-              "右とじ（縦書きの本など）", "表示を右に回す", "表示を左に回す", "左の一覧", "右の設定の欄", "画面いっぱいに見る", "スライドショー", "紙をつかんで動かす", "ここから読み上げる",
+              "右とじ（縦書きの本など）", "表示を右に回す", "表示を左に回す", "左の一覧", "右の設定の欄", "道具の列をたたむ", "ボタンの並びと大きさを変える…", "新しいウィンドウを開く", "今のタブを新しいウィンドウへ移す", "印鑑を文字で作る…", "印鑑を画像から作る…",
+              "印鑑に入れる名前の設定…", "割印を押す…", "画面いっぱいに見る", "スライドショー", "紙をつかんで動かす", "ここから読み上げる",
 #ifdef Q_OS_WIN
               "Windows に合わせる",
 #else
@@ -2016,6 +2020,460 @@ private slots:
               "隠れた情報を消す…", "電子署名をする…", "電子署名を確かめる…", "自分用の証明書を作る…", "文字認識（OCR）…", "2 つの PDF を比べる…", "複数の PDF をまとめて処理…", "前のページ", "次のページ",
               "最初のページ", "最後のページ", "ページ番号を入力", "使い方ガイド", "前に見ていた場所へ戻る", "次に見ていた場所へ進む", "PagiSeal について"})
             QVERIFY2(found.count(QString::fromUtf8(text)) == 1, text);
+    }
+
+    static QAction* actionOf(MainWindow& window, const char* id)
+    {
+        for (QAction* a : window.findChildren<QAction*>())
+            if (a->objectName() == id)
+                return a;
+        return nullptr;
+    }
+    static QToolButton* buttonOf(ToolStrip* strip, const QString& id)
+    {
+        for (QToolButton* b : strip->findChildren<QToolButton*>(Qt::FindDirectChildrenOnly))
+            if (b->defaultAction() && b->defaultAction()->objectName() == id)
+                return b;
+        return nullptr;
+    }
+    static ToolStrip* topStrip(MainWindow& window)
+    {
+        for (ToolStrip* s : window.findChildren<ToolStrip*>())
+            if (s->defaults().contains("page-input"))
+                return s;
+        return nullptr;
+    }
+
+    // ［文字を足す］［文字を書く］を押したあと、もとの文字の上をクリックしても、すぐに打てる
+    void addingOnText()
+    {
+        QTemporaryDir folder;
+        const QString file = folder.filePath("doc.pdf");
+        QVERIFY(QFile::copy(sample("contract.pdf"), file));
+        MainWindow window(*m_context);
+        window.resize(1400, 860);
+        window.show();
+        window.openFile(file);
+        waitComplete(window);
+        DocumentTab* tab = window.currentTab();
+        PageView* view = tab->view();
+        EditLayer* edit = view->editing();
+        QRectF line;
+        QString before;
+        QCOMPARE(tab->perform([&](pdf::Document& d) {
+            for (const pdf::TextLine& l : pdf::listLines(d, 0))
+                if (l.text.find("福岡株式会社") != std::string::npos) {
+                    line = QRectF(QPointF(l.area.x0, l.area.y0), QPointF(l.area.x1, l.area.y1));
+                    before = QString::fromStdString(l.text);
+                }
+        }), QString());
+        QVERIFY(!line.isEmpty());
+        const auto click = [&](double part) { QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->viewportPoint(0, {line.left() + line.width() * part, line.center().y()}).toPoint()); };
+
+        window.setMode(MainWindow::Mode::Content);
+        waitComplete(window);
+        auto* bar = window.findChild<EditBar*>();
+        QToolButton* add = buttonOf(bar, "edit-text");
+        QVERIFY(add && add->isVisible());
+        QTest::mouseClick(add, Qt::LeftButton);
+        click(0.5);
+        QPlainTextEdit* input = edit->input();
+        QVERIFY(input && input->isVisible());
+        QTRY_VERIFY(input->hasFocus());
+        QCOMPARE(input->toPlainText(), before);
+        const int caret = input->textCursor().position();
+        QVERIFY2(caret > 0 && caret < before.size(), qPrintable(QString::number(caret)));
+        QTest::keyClicks(input, "ABC");
+        shoot(window, "adding-on-text");
+        QCOMPARE(input->toPlainText(), QString(before).insert(caret, "ABC"));
+        QTest::keyClick(input, Qt::Key_Return);
+        std::string whole;
+        QCOMPARE(tab->perform([&](pdf::Document& d) { whole = d.pageText(0); }), QString());
+        QVERIFY(whole.find("ABC") != std::string::npos);
+        waitComplete(window);
+
+        // 先に行を選んでいるとき
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->viewportPoint(0, {300, 8}).toPoint());
+        click(0.2);
+        QVERIFY(edit->selectedLine() && !edit->input());
+        QTest::mouseClick(add, Qt::LeftButton);
+        click(0.2);
+        QVERIFY(edit->input());
+        QTest::keyClick(edit->input(), Qt::Key_Escape);
+
+        // 文字のない所では、新しい文字を書く
+        QTest::mouseClick(add, Qt::LeftButton);
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->viewportPoint(0, {300, 8}).toPoint());
+        QVERIFY(edit->input() && edit->addingText() && edit->input()->toPlainText().isEmpty());
+        QTest::keyClick(edit->input(), Qt::Key_Escape);
+
+        // 書き込みの［文字を書く］
+        window.setMode(MainWindow::Mode::Mark);
+        waitComplete(window);
+        QToolButton* write = buttonOf(window.findChild<MarkBar*>(), "mark-text");
+        QVERIFY(write && write->isVisible());
+        QTest::mouseClick(write, Qt::LeftButton);
+        click(0.5);
+        QPlainTextEdit* note = nullptr;
+        for (QPlainTextEdit* e : view->findChildren<QPlainTextEdit*>())
+            if (e->isVisible())
+                note = e;
+        QVERIFY(note);
+        QTRY_VERIFY(note->hasFocus());
+        QTest::keyClicks(note, "XYZ");
+        shoot(window, "writing-on-text");
+        QCOMPARE(note->toPlainText(), QString("XYZ"));
+        view->finishInput();
+        QTRY_VERIFY(!view->marks()->marksOn(0).empty());
+        tab->perform([](pdf::Document&) {});
+    }
+
+    // タブをほかのウィンドウに移しても、直した内容も元に戻す履歴も残る
+    void movingTabs()
+    {
+        QTemporaryDir folder;
+        const QString one = folder.filePath("one.pdf"), two = folder.filePath("two.pdf");
+        QVERIFY(QFile::copy(sample("contract.pdf"), one) && QFile::copy(sample("contract.pdf"), two));
+        auto* first = new MainWindow(*m_context);
+        first->setAttribute(Qt::WA_DeleteOnClose);
+        first->resize(1300, 820);
+        first->show();
+        first->openFile(one);
+        waitComplete(*first);
+        DocumentTab* tab = first->currentTab();
+        QVERIFY(!actionOf(*first, "window-move")->isEnabled());
+
+        // 外から来たファイルは、最後に使ったウィンドウのタブで開く
+        MainWindow::openLater({two});
+        waitComplete(*first);
+        auto* tabs = first->findChild<DocumentTabs*>();
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(MainWindow::all().size(), 1);
+        MainWindow::openLater({one}); // もう開いているものは、そのタブを出す
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(first->currentTab(), tab);
+
+        // 質問の画面が出ている間は待つ
+        {
+            QDialog dialog(first);
+            dialog.setModal(true);
+            dialog.show();
+            MainWindow::openLater({two});
+            QCOMPARE(first->currentTab(), tab);
+            dialog.close();
+            QTRY_VERIFY(first->currentTab() != tab);
+            tabs->setCurrentWidget(tab);
+        }
+
+        // 直してから、打っている途中で移す
+        first->setMode(MainWindow::Mode::Content);
+        waitComplete(*first);
+        PageView* view = tab->view();
+        QVERIFY(buttonOf(first->findChild<EditBar*>(), "edit-text"));
+        buttonOf(first->findChild<EditBar*>(), "edit-text")->click();
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, view->viewportPoint(0, {300, 8}).toPoint());
+        QVERIFY(view->editing()->input());
+        QTest::keyClicks(view->editing()->input(), "MOVED");
+        const QPointer<MainWindow> second = first->moveTab(tab);
+        QVERIFY(second);
+        QCOMPARE(MainWindow::all().size(), 2);
+        QCOMPARE(tabs->count(), 1);
+        QCOMPARE(second->currentTab(), tab);
+        waitComplete(*second);
+        waitComplete(*first);
+        std::string text;
+        QCOMPARE(tab->perform([&](pdf::Document& d) { text = d.pageText(0); }), QString());
+        QVERIFY(text.find("MOVED") != std::string::npos);
+        QVERIFY(tab->isModified());
+        QTRY_VERIFY(actionOf(*second, "undo")->isEnabled());
+        QVERIFY(!actionOf(*first, "undo")->isEnabled()); // 元のウィンドウには、もう伝わらない
+        shoot(*second, "moved-tab");
+
+        // 移った先で続けて使える。元に戻すのは 1 回だけ効く
+        second->setMode(MainWindow::Mode::Mark);
+        QCOMPARE(view->editing()->mode(), EditMode::View);
+        second->setMode(MainWindow::Mode::Content);
+        QCOMPARE(view->editing()->mode(), EditMode::Content);
+        QVERIFY(first->mode() != MainWindow::Mode::Form);
+        actionOf(*second, "undo")->trigger();
+        QCOMPARE(tab->perform([&](pdf::Document& d) { text = d.pageText(0); }), QString());
+        QVERIFY(text.find("MOVED") == std::string::npos);
+        QTRY_VERIFY(!tab->isModified());
+
+        // 違うウィンドウで開いているファイルも、二重に開かない
+        first->openFile(one);
+        QCOMPARE(tabs->count(), 1);
+
+        // 戻すと、空になったウィンドウは閉じる
+        QCOMPARE(second->moveTab(tab, first), first);
+        QCOMPARE(tabs->count(), 2);
+        QTRY_VERIFY(!second);
+        waitComplete(*first);
+
+        // タブを外へ引くと、新しいウィンドウになる
+        QTabBar* bar = tabs->tabBar();
+        const QPoint from = bar->tabRect(tabs->indexOf(tab)).center();
+        QTest::mousePress(bar, Qt::LeftButton, {}, from);
+        QTest::mouseMove(bar, from + QPoint(0, 60));
+        QTest::mouseMove(bar, from + QPoint(0, 200));
+        QTest::mouseRelease(bar, Qt::LeftButton, {}, from + QPoint(0, 200));
+        QTRY_COMPARE(MainWindow::all().size(), 2);
+        QCOMPARE(tabs->count(), 1);
+        const QPointer<MainWindow> third = MainWindow::all()[0] == first ? MainWindow::all()[1] : MainWindow::all()[0];
+        QCOMPARE(third->currentTab(), tab);
+        waitComplete(*third);
+        // 元のウィンドウを先に閉じても、移ったタブは使える
+        QPointer<MainWindow> gone = first;
+        first->close();
+        QTRY_VERIFY(!gone);
+        third->setMode(MainWindow::Mode::Mark);
+        view->goToPage(0);
+        waitComplete(*third);
+        third->close();
+        QTRY_VERIFY(MainWindow::all().isEmpty());
+    }
+
+    // 2 つ目に起動したほうから、先のほうへファイルを渡す
+    void singleInstance()
+    {
+        const QString name = "PagiSealTest" + QString::number(QCoreApplication::applicationPid());
+        const SingleInstance first(name);
+        QVERIFY(first.isFirst());
+        QStringList got;
+        int times = 0;
+        connect(&first, &SingleInstance::received, this, [&](const QStringList& files) {
+            got = files;
+            ++times;
+        });
+        const QStringList files{QStringLiteral("C:/書類/契約書 1.pdf"), QStringLiteral("D:/b&c.pdf")};
+        // 実際と同じように、待っている側とは別の流れから送る
+        const auto sendFrom = [&](const QStringList& list) {
+            bool isFirst = true, sent = false;
+            std::unique_ptr<QThread> thread(QThread::create([&] {
+                const SingleInstance second(name);
+                isFirst = second.isFirst();
+                sent = !isFirst && second.send(list);
+            }));
+            thread->start();
+            while (!thread->isFinished())
+                QTest::qWait(10);
+            return !isFirst && sent;
+        };
+        QVERIFY(sendFrom(files));
+        QCOMPARE(got, files);
+        QVERIFY(sendFrom({}));
+        QVERIFY(got.isEmpty());
+        QCOMPARE(times, 2);
+    }
+
+    // 全画面にすると、戻り方をしばらく出す
+    void screenHint()
+    {
+        MainWindow window(*m_context);
+        window.resize(1200, 800);
+        window.show();
+        window.openFile(sample("contract.pdf"));
+        waitComplete(window);
+        auto* hint = window.findChild<QLabel*>("screenHint");
+        QVERIFY(hint && !hint->isVisible());
+        actionOf(window, "full-screen")->trigger();
+        QVERIFY(window.isFullScreen());
+        QTRY_VERIFY(hint->isVisible());
+        QVERIFY(hint->text().contains("F11"));
+        QTest::qWait(100);
+        QVERIFY(std::abs(hint->geometry().center().x() - window.centralWidget()->width() / 2) < 3);
+        shoot(window, "screen-hint");
+        QTRY_VERIFY_WITH_TIMEOUT(!hint->isVisible(), 8000);
+        QVERIFY(window.isFullScreen());
+        actionOf(window, "full-screen")->trigger();
+        QVERIFY(!window.isFullScreen());
+        actionOf(window, "full-screen")->trigger();
+        QVERIFY(hint->isVisible());
+        actionOf(window, "full-screen")->trigger();
+        QVERIFY(!hint->isVisible()); // 戻ったら、すぐに消す
+    }
+
+    // 右の設定の欄のボタンと、道具の列をたたむ操作
+    void panelAndFold()
+    {
+        MainWindow window(*m_context);
+        window.resize(1180, 820);
+        window.show();
+        window.openFile(sample("contract.pdf"));
+        waitComplete(window);
+        window.setMode(MainWindow::Mode::Mark);
+        waitComplete(window);
+        for (const char* id : {"sidebar", "panel"}) {
+            QToolButton* b = buttonOf(topStrip(window), id);
+            QVERIFY2(b && b->isVisible(), id);
+        }
+        auto* markPanel = window.findChild<QWidget*>("sidePanel");
+        QTRY_VERIFY(markPanel->isVisible());
+        buttonOf(topStrip(window), "panel")->click();
+        QVERIFY(!markPanel->isVisible());
+        buttonOf(topStrip(window), "panel")->click();
+        QVERIFY(markPanel->isVisible());
+
+        auto* tabs = window.findChild<QTabBar*>("modeTabs");
+        auto* area = window.findChild<MarkBar*>();
+        auto* button = window.findChild<QToolButton*>("foldButton");
+        shoot(window, "unfolded");
+        const auto twice = [&](int i) {
+            QTest::mouseClick(tabs, Qt::LeftButton, {}, tabs->tabRect(i).center());
+            QTest::mouseDClick(tabs, Qt::LeftButton, {}, tabs->tabRect(i).center());
+        };
+        twice(1);
+        QVERIFY(!area->isVisible() && tabs->isVisible());
+        QCOMPARE(button->text(), QStringLiteral("道具を出す"));
+        QTest::qWait(50);
+        shoot(window, "folded");
+        {
+            MainWindow another(*m_context); // 次に開いたときも、たたんだまま
+            another.show();
+            another.openFile(sample("contract-gothic.pdf"));
+            waitComplete(another);
+            QVERIFY(!another.findChild<MarkBar*>()->isVisible());
+        }
+        twice(1);
+        QVERIFY(area->isVisible());
+        button->click();
+        QVERIFY(!area->isVisible());
+        button->click();
+        QVERIFY(area->isVisible());
+        QSettings().remove("view/foldTools");
+    }
+
+    // ボタンの並び・出すもの・大きさを変える
+    void customTools()
+    {
+        QSettings().remove("toolbar");
+        MainWindow window(*m_context);
+        window.resize(1600, 860);
+        window.show();
+        window.openFile(sample("contract.pdf"));
+        waitComplete(window);
+        ToolStrip* top = topStrip(window);
+        QVERIFY(buttonOf(top, "open")->isVisible() && !buttonOf(top, "compress"));
+        const auto rowOf = [](QListWidget* list, const QString& id) {
+            for (int i = 0; i < list->count(); ++i)
+                if (list->item(i)->data(Qt::UserRole).toString() == id)
+                    return i;
+            return -1;
+        };
+        const auto press = [](ToolbarDialog* d, const QString& text) {
+            for (QPushButton* b : d->findChildren<QPushButton*>())
+                if (b->text() == text) {
+                    b->click();
+                    return true;
+                }
+            return false;
+        };
+        // 画面を出している間の操作を先に決めてから開く
+        const auto with = [&](const char* name, const std::function<void(ToolbarDialog*)>& run) {
+            bool done = false;
+            QTimer::singleShot(200, this, [&] {
+                auto* dialog = qobject_cast<ToolbarDialog*>(QApplication::activeModalWidget());
+                if (dialog) {
+                    run(dialog);
+                    done = true;
+                    shoot(*dialog, name);
+                }
+            });
+            actionOf(window, "customize")->trigger();
+            return done;
+        };
+        // すべての道具に、名札・絵・名前がある。同じ名札はない
+        QVERIFY(with("toolbar-dialog", [&](ToolbarDialog* d) {
+            auto* choices = d->findChild<QListWidget*>("toolChoices");
+            auto* plan = d->findChild<QListWidget*>("toolPlan");
+            auto* which = d->findChild<QComboBox*>("toolRow");
+            QCOMPARE(which->count(), 8);
+            for (int k = 0; k < which->count(); ++k) {
+                which->setCurrentIndex(k);
+                QStringList names, ids;
+                for (QListWidget* list : {choices, plan})
+                    for (int i = 0; i < list->count(); ++i) {
+                        const QListWidgetItem* item = list->item(i);
+                        const QString id = item->data(Qt::UserRole).toString();
+                        if (id.isEmpty() || id == "|")
+                            continue;
+                        QVERIFY2(!item->icon().isNull(), qPrintable(item->text()));
+                        QVERIFY2(!ids.contains(id), qPrintable(id));
+                        QVERIFY2(!names.contains(item->text()), qPrintable(which->currentText() + item->text()));
+                        ids << id;
+                        names << item->text();
+                    }
+                QVERIFY(ids.size() > 90);
+            }
+            which->setCurrentIndex(0);
+            choices->setCurrentRow(rowOf(choices, "compress"));
+            plan->setCurrentRow(0);
+            QVERIFY(press(d, QStringLiteral("加える →")));
+            QCOMPARE(rowOf(plan, "compress"), 1);
+            QCOMPARE(rowOf(choices, "compress"), -1);
+            QVERIFY(press(d, QStringLiteral("前へ")));
+            QCOMPARE(rowOf(plan, "compress"), 0);
+            plan->setCurrentRow(rowOf(plan, "print"));
+            QVERIFY(press(d, QStringLiteral("← 外す")));
+            QVERIFY(buttonOf(top, "compress")->isVisible()); // 決める前に、後ろの画面へ出る
+            QVERIFY(buttonOf(top, "compress")->x() < buttonOf(top, "open")->x());
+            QVERIFY(!buttonOf(top, "print")->isVisible());
+            QVERIFY(press(d, QStringLiteral("決定")));
+        }));
+        QVERIFY(QSettings().value("toolbar/top").toString().startsWith("1:compress,open,"));
+        shoot(window, "custom-top");
+        {
+            MainWindow another(*m_context); // 次に起動したときも同じ
+            another.resize(1600, 860);
+            another.show();
+            another.openFile(sample("contract-gothic.pdf"));
+            waitComplete(another);
+            QVERIFY(buttonOf(topStrip(another), "compress")->isVisible() && !buttonOf(topStrip(another), "print")->isVisible());
+        }
+        // やめたら、開く前に戻る
+        QVERIFY(with("toolbar-dialog-size", [&](ToolbarDialog* d) {
+            d->findChild<QComboBox*>()->setCurrentIndex(2);
+            QCOMPARE(theme::toolIcon(), 36);
+            QTest::qWait(50);
+            shoot(window, "custom-large");
+            d->findChild<QListWidget*>("toolPlan")->setCurrentRow(0);
+            QVERIFY(press(d, QStringLiteral("← 外す")));
+            QVERIFY(!buttonOf(top, "compress")->isVisible());
+            d->reject();
+        }));
+        QCOMPARE(theme::savedIconSize(), 1);
+        QVERIFY(buttonOf(top, "compress")->isVisible());
+        QVERIFY(with("toolbar-dialog-reset", [&](ToolbarDialog* d) {
+            QVERIFY(press(d, QStringLiteral("この列をはじめに戻す")));
+            QVERIFY(press(d, QStringLiteral("決定")));
+        }));
+        QVERIFY(!QSettings().contains("toolbar/top"));
+        QVERIFY(buttonOf(top, "print")->isVisible() && !buttonOf(top, "compress")->isVisible());
+
+        // 文字を直す列とフォームの列は、別々に覚える。知らない名札は飛ばす
+        QSettings().setValue("toolbar/form", "1:nothing,form-export,edit-select");
+        window.setMode(MainWindow::Mode::Form);
+        auto* edit = window.findChild<EditBar*>();
+        QTRY_VERIFY(buttonOf(edit, "form-export") && buttonOf(edit, "form-export")->isVisible());
+        window.setMode(MainWindow::Mode::Content);
+        QTRY_VERIFY(!buttonOf(edit, "form-export")->isVisible() && buttonOf(edit, "edit-text")->isVisible());
+        QSettings().remove("toolbar");
+        // 番号の欄を外していても、番号で移動できる（押して何も起きないことがない）
+        QSettings().setValue("toolbar/top", "1:open");
+        MainWindow bare(*m_context);
+        bare.show();
+        bare.openFile(sample("contract-gothic.pdf"));
+        waitComplete(bare);
+        bool asked = false;
+        QTimer::singleShot(200, this, [&] {
+            if (QWidget* dialog = QApplication::activeModalWidget()) {
+                asked = true;
+                dialog->close();
+            }
+        });
+        actionOf(bare, "go-to")->trigger();
+        QVERIFY(asked);
+        QSettings().remove("toolbar");
     }
 
     // ヘルプから使い方ガイドが開き、最近使ったファイルには残らない
@@ -3149,6 +3607,8 @@ private slots:
             QCOMPARE(replaceInLines(d, found), QStringList());
             d.saveAs(toPath(old));
         }
+        dialog("dialog-toolbar");
+        act(QStringLiteral("ボタンの並びと大きさを変える…"));
         dialog("dialog-compare");
         compareFiles(context, old, guide + "/sample.pdf", QStringLiteral("前の案内.pdf"), QStringLiteral("交流会のご案内.pdf"), {}, {});
 

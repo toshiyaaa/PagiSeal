@@ -100,6 +100,16 @@ int savedTextSize() { return qBound(0, QSettings().value("view/textSize", 0).toI
 
 void saveTextSize(int size) { QSettings().setValue("view/textSize", size); }
 
+int savedIconSize() { return qBound(0, QSettings().value("view/iconSize", 1).toInt(), 2); }
+
+void saveIconSize(int size) { QSettings().setValue("view/iconSize", size); }
+
+int toolIcon()
+{
+    constexpr int kSizes[] = {20, kToolIcon, 36};
+    return kSizes[savedIconSize()];
+}
+
 // 平らな形にする。部品の色と形は、すべてここで決める
 static QString sheet(const Colors& c)
 {
@@ -177,6 +187,7 @@ QListWidget#recentRows { background: @panel; }
 QFrame#formatBar { background: @raised; border: 2px solid @accent; border-radius: 5px; }
 QToolButton#done { background: @chosen; color: #FFFFFF; padding: 5px 12px; }
 QToolButton#done:hover { background: @accent; color: @on; }
+QLabel#screenHint { background: @chosen; color: #FFFFFF; border: 2px solid #FFFFFF; border-radius: 8px; padding: 12px 26px; font-weight: bold; }
 QFrame#aboutCard { background: @raised; border-radius: 4px; }
 QLabel#aboutName { font-size: 34pt; font-weight: bold; }
 QLabel#aboutError { color: @seal; }
@@ -275,8 +286,8 @@ QIcon icon(const QString& name)
         QIcon::Mode mode;
         QIcon::State state;
     };
-    const Look looks[] = {{colors().text, 1, QIcon::Normal, QIcon::Off}, {Qt::white, 1, QIcon::Normal, QIcon::On}, {faded, 0.5, QIcon::Disabled, QIcon::Off}};
-    for (const int size : {16, kToolIcon, kToolIcon * 3 / 2, kToolIcon * 2, kToolIcon * 3})
+    const Look looks[] = {{colors().text, 1, QIcon::Normal, QIcon::Off}, {Qt::white, 1, QIcon::Normal, QIcon::On}, {faded, 0.5, QIcon::Disabled, QIcon::Off}, {Qt::white, 1, QIcon::Selected, QIcon::Off}};
+    for (const int size : {16, 20, kToolIcon, 30, 36, kToolIcon * 3 / 2, kToolIcon * 2, kToolIcon * 3})
         for (const Look& look : looks) {
             QSvgRenderer renderer(tinted(name, look.color));
             QPixmap pixmap(size, size);

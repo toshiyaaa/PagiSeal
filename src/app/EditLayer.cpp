@@ -576,11 +576,13 @@ EditLayer::Input EditLayer::inputFor(int page, int index) const
     return input;
 }
 
-void EditLayer::startLine(int page, int index)
+void EditLayer::startLine(int page, int index, std::optional<QPointF> at)
 {
     Input input = inputFor(page, index);
     const QString text = input.before;
     startInput(std::move(input), text);
+    if (at && m_input)
+        m_input->editor->placeCaret(m_input->editor->viewport()->mapFrom(m_view->viewport(), m_view->viewportPoint(page, *at).toPoint()));
 }
 
 void EditLayer::startField(int page, const Field& f)
@@ -721,6 +723,13 @@ bool EditLayer::press(int page, QPointF at, double scale)
         return true;
     }
     if (m_placing) {
+        // もとの文字の上なら、新しい欄を重ねずに、その行の押した所へ足す
+        if (const int line = lineAt(page, at); line >= 0) {
+            m_placing.reset();
+            select(Kind::Line, page, line);
+            startLine(page, line, at);
+            return true;
+        }
         Input input;
         input.page = page;
         input.style = *std::exchange(m_placing, std::nullopt);
@@ -757,7 +766,7 @@ bool EditLayer::press(int page, QPointF at, double scale)
         const bool again = m_kind == Kind::Line && m_page == page && m_index == line;
         select(Kind::Line, page, line);
         if (again)
-            startLine(page, line);
+            startLine(page, line, at);
         return true;
     } else if (const int image = imageAt(page, at); image >= 0) {
         select(Kind::Image, page, image);

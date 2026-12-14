@@ -107,6 +107,14 @@ int InputEdit::indexAt(QPointF at) const
     return indexAt(arrange(), (viewport()->width() - m_vertical->margin - at.x()) / step, (at.y() - m_vertical->margin) / size);
 }
 
+void InputEdit::placeCaret(const QPoint& at)
+{
+    if (m_vertical)
+        moveTo(indexAt(QPointF(at)), false);
+    else
+        setTextCursor(cursorForPosition(at));
+}
+
 void InputEdit::moveTo(int index, bool select)
 {
     QTextCursor cursor = textCursor();

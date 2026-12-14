@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PagiSeal VERSION 0.0.2 LANGUAGES C CXX)
+project(PagiSeal VERSION 0.0.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -113,6 +113,7 @@ if(PAGISEAL_BUILD_APP)
     src/platform/OfficeConverter.cpp src/platform/OfficeConverter.h
     src/app/DocumentTools.cpp src/app/DocumentTools.h
     src/app/DocumentTab.cpp src/app/DocumentTab.h
+    src/app/DocumentTabs.cpp src/app/DocumentTabs.h
     src/app/DocumentWorker.cpp src/app/DocumentWorker.h
     src/app/EditBar.cpp src/app/EditBar.h
     src/app/FontCatalog.cpp src/app/FontCatalog.h
@@ -142,6 +143,7 @@ if(PAGISEAL_BUILD_APP)
     src/app/SignTools.cpp src/app/SignTools.h
     src/app/SlideShow.cpp src/app/SlideShow.h
     src/platform/KeepAwake.cpp src/platform/KeepAwake.h
+    src/platform/SingleInstance.cpp src/platform/SingleInstance.h
     src/app/StampEditor.cpp src/app/StampEditor.h
     src/app/StampLibrary.cpp src/app/StampLibrary.h
     src/app/StampPanel.cpp src/app/StampPanel.h
@@ -149,6 +151,7 @@ if(PAGISEAL_BUILD_APP)
     src/app/TextPicker.cpp src/app/TextPicker.h
     src/app/ToolDialog.cpp src/app/ToolDialog.h
     src/app/ToolStrip.cpp src/app/ToolStrip.h
+    src/app/ToolbarDialog.cpp src/app/ToolbarDialog.h
     src/app/ThumbnailPanel.cpp src/app/ThumbnailPanel.h)
   target_link_libraries(pagiseal_app PUBLIC pagiseal_stamp Qt6::Widgets Qt6::Svg Qt6::PrintSupport Qt6::Network Qt6::TextToSpeech)
   target_compile_definitions(pagiseal_app PRIVATE

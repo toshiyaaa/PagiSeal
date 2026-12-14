@@ -2,20 +2,22 @@
   <title>PagiSeal</title>
   <rect x="16" y="16" width="480" height="480" rx="60" fill="#0E7268"/>
   <!-- 紙 -->
-  <path d="M108 72H280L360 152V424A16 16 0 0 1 344 440H108A16 16 0 0 1 92 424V88A16 16 0 0 1 108 72Z" fill="#FFFFFF"/>
-  <path d="M280 72L360 152H280Z" fill="#A9D3CE"/>
+  <path d="M94 56H292L376 140V440A16 16 0 0 1 360 456H94A16 16 0 0 1 78 440V72A16 16 0 0 1 94 56Z" fill="#FFFFFF"/>
+  <path d="M292 56L376 140H292Z" fill="#A9D3CE"/>
+  <!-- PDF の文字 -->
+  <g transform="translate(116 154) scale(.82)" fill="none" stroke="#0E7268" stroke-width="27" stroke-linejoin="round" stroke-linecap="round"><path d="M0 100V0H32A28 28 0 0 1 32 56H0"/><path d="M100 0H122A50 50 0 0 1 122 100H100Z"/><path d="M270 0H214V100M214 50H260"/></g>
   <g fill="#BFD6D3">
-    <rect x="132" y="144" width="100" height="22" rx="4"/>
-    <rect x="132" y="196" width="188" height="22" rx="4"/>
-    <rect x="132" y="248" width="92" height="22" rx="4"/>
+    <rect x="110" y="282" width="112" height="22" rx="4"/>
+    <rect x="110" y="334" width="96" height="22" rx="4"/>
+    <rect x="110" y="386" width="104" height="22" rx="4"/>
   </g>
   <!-- 日付印 -->
-  <circle cx="340" cy="340" r="130" fill="#0E7268"/>
-  <circle cx="340" cy="340" r="103" fill="#FFFFFF" stroke="#D2301F" stroke-width="18"/>
-  <path d="M243 306H437M243 374H437" stroke="#D2301F" stroke-width="12"/>
+  <circle cx="354" cy="366" r="112" fill="#0E7268"/>
+  <circle cx="354" cy="366" r="88" fill="#FFFFFF" stroke="#D2301F" stroke-width="17"/>
+  <path d="M271 337H437M271 395H437" stroke="#D2301F" stroke-width="11"/>
   <g fill="#D2301F">
-    <rect x="280" y="328" width="44" height="24" rx="3"/>
-    <rect x="336" y="328" width="26" height="24" rx="3"/>
-    <rect x="374" y="328" width="26" height="24" rx="3"/>
+    <rect x="302" y="355" width="38" height="22" rx="3"/>
+    <rect x="350" y="355" width="23" height="22" rx="3"/>
+    <rect x="383" y="355" width="23" height="22" rx="3"/>
   </g>
 </svg>

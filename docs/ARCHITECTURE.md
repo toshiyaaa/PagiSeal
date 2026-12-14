@@ -40,6 +40,7 @@ src/
   fontkit/         フォントの読み取りと切り出し（HarfBuzz。C の関数だけを外に出す DLL）
   app/             画面。MainWindow > DocumentTab > PageView
     ToolStrip Theme                  絵と名前のボタンの列（入りきらない分は［ほかの道具］へ）、色・大きさ・余白
+    DocumentTabs ToolbarDialog       書類のタブ（ほかのウィンドウへ移せる）、ボタンの並びを決める画面
     FontCatalog                      PC に入っている書体の一覧
     MarkLayer EditLayer              紙面の上の操作（書き込み・印鑑、本文・画像・リンク・入力欄）
     InputEdit TextFormatBar          紙面の上での文字入力（縦書き・横書き）、入力中の書式の道具
@@ -52,6 +53,9 @@ resources/  flatpak/  scripts/
 ```
 
 - 道具は、`ToolContext` を受け取る関数を 1 つ作り、`MainWindow::addTool` でメニューにつなぐ
+- **ウィンドウ**：1 つのプロセスで複数の `MainWindow` を持つ。2 つ目に起動したプロセスは `SingleInstance` でファイルを渡して終わり、先のほうが、最後に使ったウィンドウのタブで開く。返事がなければ、自分で開く
+- **タブの移動**：`MainWindow::moveTab` は `DocumentTab` をそのまま移す（文書・元に戻す履歴・作業スレッドは変わらない）。タブの信号は、タブごとのつなぎ用の `QObject` を受け手にしてつなぎ、`release` で外す。タブの信号を `MainWindow` に直接つながない
+- **ボタンの並び**：道具は `QAction` の `objectName` で見分ける。並びは設定の `toolbar/<列>` に `1:open,save,|,print` の形で残る（先頭は形式の版、`|` はすき間）。新しい道具は `MainWindow::nameTools` に加える。名前は、あとから変えない
 - 文書を変える処理は `Document::operation(名前, 処理)` の中で行う。入れ子にでき、途中で失敗したら全部取り消す
 - 画面からは `DocumentWorker::edit` で頼む。1 回の呼び出しが、元に戻す 1 回分になる
 - 文字を取り出したら、必ず `tidyText` を通す。縦書きの 1 文字ずつに分かれた行をまとめ、推定で入った空白を除く

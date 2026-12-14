@@ -18,6 +18,8 @@ using stamp::StampTemplate;
 
 namespace {
 
+QList<StampLibrary*> g_libraries; // ウィンドウごとに 1 つ
+
 void write(const QString& path, const QByteArray& data)
 {
     QSaveFile file(path);
@@ -27,7 +29,21 @@ void write(const QString& path, const QByteArray& data)
 
 } // namespace
 
-StampLibrary::StampLibrary(QObject* parent) : QObject(parent) { load(); }
+StampLibrary::StampLibrary(QObject* parent) : QObject(parent)
+{
+    load();
+    g_libraries.append(this);
+}
+
+StampLibrary::~StampLibrary() { g_libraries.removeAll(this); }
+
+void StampLibrary::announce()
+{
+    for (StampLibrary* library : g_libraries) {
+        library->load();
+        emit library->changed();
+    }
+}
 
 QString StampLibrary::folder() const
 {
@@ -74,8 +90,7 @@ void StampLibrary::save(StampTemplate s)
     if (!QDir().mkpath(folder()))
         throw std::runtime_error(tr("印鑑を保存するフォルダを作れません").toStdString());
     write(folder() + '/' + s.id + ".json", QJsonDocument(s.toJson()).toJson());
-    load();
-    emit changed();
+    announce();
 }
 
 void StampLibrary::remove(const QString& id)
@@ -85,8 +100,7 @@ void StampLibrary::remove(const QString& id)
         return;
     if (!QFile::remove(folder() + '/' + id + ".json"))
         throw std::runtime_error(tr("印鑑を削除できません").toStdString());
-    load();
-    emit changed();
+    announce();
 }
 
 void StampLibrary::exportTo(const QString& file, const std::vector<StampTemplate>& stamps) const
@@ -139,7 +153,8 @@ void StampLibrary::use(const QString& id)
     ids.removeAll(id);
     ids.prepend(id);
     QSettings().setValue("stamps/recent", ids.mid(0, 12));
-    emit changed();
+    for (StampLibrary* library : g_libraries)
+        emit library->changed();
 }
 
 int StampLibrary::nextSerial(const QString& id) { return QSettings().value("stamps/serial-" + id, 1).toInt(); }

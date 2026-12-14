@@ -857,6 +857,14 @@ void PageView::changeInputStyle(const std::function<void(stamp::MarkStyle&)>& ch
 }
 
 // 入力欄と書式の道具のどちらからも離れたら、入力を終わる。変換の候補・メニュー・ほかのウィンドウでは終わらせない
+void PageView::leaveWindow()
+{
+    finishInput();
+    setHandTool(false);
+    m_format->hide();
+    m_format->setParent(this); // 元のウィンドウと一緒に消えないようにする
+}
+
 void PageView::focusMoved(QWidget* now)
 {
     if (!m_input || !now || now->window() != window() || now == m_input->editor || m_format->isAncestorOf(now))

@@ -24,6 +24,7 @@ public:
     };
     void setVertical(const std::optional<Vertical>& vertical);
     bool isVertical() const { return m_vertical.has_value(); }
+    void placeCaret(const QPoint& at); // viewport の中の場所にカーソルを置く
     QSizeF verticalSize() const; // すべての文字が入る、欄の大きさ（枠の線を含む）
 
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;

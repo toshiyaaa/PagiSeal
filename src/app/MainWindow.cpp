@@ -2,6 +2,7 @@
 
 #include "app/AboutDialog.h"
 #include "app/DocumentTab.h"
+#include "app/DocumentTabs.h"
 #include "app/CombineDialog.h"
 #include "app/BatchTools.h"
 #include "app/CompareTools.h"
@@ -27,7 +28,9 @@
 #include "app/RecentList.h"
 #include "app/SlideShow.h"
 #include "app/Theme.h"
+#include "app/ThumbnailPanel.h"
 #include "app/ToolStrip.h"
+#include "app/ToolbarDialog.h"
 #include "app/Setup.h"
 
 #include <QDateTime>
@@ -39,6 +42,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -49,12 +53,13 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabBar>
-#include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -63,6 +68,17 @@ namespace pagiseal::app {
 namespace {
 
 constexpr int kRecentLimit = 10;
+constexpr int kScreenHintTime = 6000;
+
+// Windows では、大文字と小文字だけが違う名前は同じファイル
+bool samePath(const QString& a, const QString& b)
+{
+#ifdef Q_OS_WIN
+    return a.compare(b, Qt::CaseInsensitive) == 0;
+#else
+    return a == b;
+#endif
+}
 
 // 用紙の名前と大きさ（例：A4 縦  210 × 297 mm）
 QString paperName(const pdf::PageSize& s)
@@ -91,10 +107,9 @@ MainWindow::MainWindow(const pdf::Context& context) : m_context(context)
 
     m_stack = new QStackedWidget;
     m_stack->addWidget(buildWelcome());
-    m_tabs = new QTabWidget;
-    m_tabs->setDocumentMode(true);
-    m_tabs->setTabsClosable(true);
-    m_tabs->setMovable(true);
+    m_tabs = new DocumentTabs;
+    connect(m_tabs, &DocumentTabs::menuRequested, this, &MainWindow::showTabMenu);
+    connect(m_tabs, &DocumentTabs::pulledOut, this, [this](QWidget* page, const QPoint& at) { tabPulledOut(static_cast<DocumentTab*>(page), at); });
     m_stack->addWidget(m_tabs);
     connect(m_tabs, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
@@ -135,7 +150,12 @@ MainWindow::MainWindow(const pdf::Context& context) : m_context(context)
     row->addWidget(buildPanel());
     column->addLayout(row, 1);
     setCentralWidget(body);
+    m_screenHint = new QLabel(tr("F11 キーを押すと、元の画面に戻ります"), body);
+    m_screenHint->setObjectName("screenHint");
+    m_screenHint->setAttribute(Qt::WA_TransparentForMouseEvents); // 下の紙面の操作を邪魔しない
+    m_screenHint->hide();
     showMode(Mode::View);
+    applyToolbars();
     refreshIcons();
     refreshWelcome();
     updateState();
@@ -143,6 +163,147 @@ MainWindow::MainWindow(const pdf::Context& context) : m_context(context)
     const QSettings settings;
     resize(1320, 900);
     restoreGeometry(settings.value("window/geometry").toByteArray());
+    s_windows.append(this);
+}
+
+MainWindow::~MainWindow()
+{
+    s_windows.removeAll(this);
+    // 中の部品が消える途中の知らせを受け取らないよう、先に外す
+    m_tabs->disconnect(this);
+    qDeleteAll(m_links);
+    m_links.clear();
+}
+
+// ---- 複数のウィンドウ
+
+QList<MainWindow*> MainWindow::s_windows;
+
+MainWindow* MainWindow::latest() { return s_windows.isEmpty() ? nullptr : s_windows.last(); }
+
+void MainWindow::bringToFront()
+{
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    show();
+    raise();
+    activateWindow();
+}
+
+void MainWindow::openLater(const QStringList& files)
+{
+    static QStringList waiting;
+    static QTimer* timer = nullptr;
+    if (!timer) {
+        timer = new QTimer(qApp);
+        timer->setInterval(200);
+        connect(timer, &QTimer::timeout, qApp, [] { openLater({}); });
+    }
+    waiting += files;
+    // 質問の画面や保存の途中で、今のタブを変えない
+    const bool busy = QApplication::activeModalWidget() || std::ranges::any_of(s_windows, [](const MainWindow* w) {
+        for (int i = 0; i < w->m_tabs->count(); ++i)
+            if (static_cast<DocumentTab*>(w->m_tabs->widget(i))->isBusy())
+                return true;
+        return false;
+    });
+    if (busy && !waiting.isEmpty()) {
+        timer->start();
+        return;
+    }
+    timer->stop();
+    for (const QString& file : std::exchange(waiting, {}))
+        if (MainWindow* window = latest())
+            window->openFile(file);
+}
+
+MainWindow* MainWindow::newWindow()
+{
+    auto* window = new MainWindow(m_context);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->setWindowState(Qt::WindowNoState);
+    const QRect normal = isMaximized() || isFullScreen() ? normalGeometry() : geometry();
+    window->resize(normal.size());
+    window->move(pos() + QPoint(40, 40));
+    window->bringToFront();
+    return window;
+}
+
+MainWindow* MainWindow::moveTab(DocumentTab* tab, MainWindow* target)
+{
+    if (m_tabs->indexOf(tab) < 0 || target == this || tab->isBusy() || findChild<SlideShow*>())
+        return nullptr;
+    m_reader->stop();
+    tab->view()->leaveWindow();
+    if (tab == currentTab()) {
+        m_markBar->setView(nullptr);
+        m_editBar->setView(nullptr);
+    }
+    release(tab);
+    m_tabs->removeTab(m_tabs->indexOf(tab));
+    if (!target)
+        target = newWindow();
+    target->adopt(tab);
+    target->bringToFront();
+    updateState();
+    if (m_tabs->count() == 0 && s_windows.size() > 1)
+        QTimer::singleShot(0, this, &QWidget::close); // 空になったウィンドウは残さない
+    return target;
+}
+
+void MainWindow::tabPulledOut(DocumentTab* tab, const QPoint& position)
+{
+    // Wayland では、ほかのウィンドウの場所がわからない
+    if (!QGuiApplication::platformName().startsWith("wayland") && !frameGeometry().contains(position))
+        for (auto i = s_windows.rbegin(); i != s_windows.rend(); ++i)
+            if (*i != this && (*i)->isVisible() && !(*i)->isMinimized() && !(*i)->isFullScreen() && (*i)->frameGeometry().contains(position)) {
+                moveTab(tab, *i);
+                return;
+            }
+    if (m_tabs->count() < 2)
+        return; // 1 つだけのタブは、新しいウィンドウにしても同じ
+    if (MainWindow* window = moveTab(tab))
+        window->move(position - QPoint(160, 20));
+}
+
+void MainWindow::showTabMenu(int index, const QPoint& position)
+{
+    const QPointer<DocumentTab> tab = static_cast<DocumentTab*>(m_tabs->widget(index));
+    QMenu menu(this);
+    const auto add = [&menu](const QString& text, bool enabled, const QIcon& icon = {}) {
+        QAction* a = menu.addAction(icon, text);
+        a->setEnabled(enabled);
+        return a;
+    };
+    const QAction* fresh = add(tr("新しいウィンドウへ移す"), m_tabs->count() > 1, theme::icon("window-new"));
+    QHash<const QAction*, QPointer<MainWindow>> places;
+    for (MainWindow* window : std::as_const(s_windows))
+        if (window != this) {
+            const DocumentTab* shown = window->currentTab();
+            QString name = shown ? QFileInfo(shown->path()).fileName() : tr("（何も開いていません）");
+            places[add(tr("「%1」のウィンドウへ移す").arg(name.replace(u'&', "&&")), true, theme::icon("window-move"))] = window;
+        }
+    menu.addSeparator();
+    const QAction* left = add(tr("左へ動かす"), index > 0);
+    const QAction* right = add(tr("右へ動かす"), index < m_tabs->count() - 1);
+    menu.addSeparator();
+    const QAction* close = add(tr("閉じる"), true);
+    const QAction* others = add(tr("ほかのタブをすべて閉じる"), m_tabs->count() > 1);
+    const QAction* chosen = menu.exec(position);
+    const int now = tab ? m_tabs->indexOf(tab) : -1;
+    if (!chosen || now < 0)
+        return;
+    if (chosen == fresh)
+        moveTab(tab);
+    else if (const QPointer<MainWindow> window = places.value(chosen))
+        moveTab(tab, window);
+    else if (chosen == left || chosen == right)
+        m_tabs->tabBar()->moveTab(now, now + (chosen == left ? -1 : 1));
+    else if (chosen == close)
+        closeTab(now);
+    else if (chosen == others)
+        for (int i = m_tabs->count() - 1; i >= 0; --i)
+            if (m_tabs->widget(i) != tab && !closeTab(i))
+                return;
 }
 
 DocumentTab* MainWindow::currentTab() const { return qobject_cast<DocumentTab*>(m_tabs->currentWidget()); }
@@ -240,7 +401,13 @@ void MainWindow::buildActions()
         else
             addOrShow(guide);
     });
-    m_quit = addAction(tr("終了"), {}, QKeySequence(Qt::CTRL | Qt::Key_Q), [this] { close(); });
+    m_quit = addAction(tr("終了"), {}, QKeySequence(Qt::CTRL | Qt::Key_Q), [] { QApplication::closeAllWindows(); });
+    m_newWindow = addAction(tr("新しいウィンドウを開く"), {}, QKeySequence(Qt::CTRL | Qt::Key_N), [this] { newWindow(); });
+    m_toNewWindow = addAction(tr("今のタブを新しいウィンドウへ移す"), {}, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this] {
+        if (DocumentTab* t = currentTab(); t && m_tabs->count() > 1)
+            moveTab(t);
+    });
+    m_combine = addAction(tr("PDF と画像をまとめる…"), {}, {}, [this] { combineFiles({}); });
 
     m_copy = addAction(tr("コピー"), {}, QKeySequence::Copy, view([](V v) { v->copySelection(); }));
     m_selectPage = addAction(tr("このページの文字をすべて選択"), {}, QKeySequence::SelectAll, view([](V v) { v->selectPageText(); }));
@@ -263,8 +430,7 @@ void MainWindow::buildActions()
     m_first = addAction(tr("最初のページ"), {}, QKeySequence(Qt::CTRL | Qt::Key_Home), view([](V v) { v->goToPage(0); }));
     m_last = addAction(tr("最後のページ"), {}, QKeySequence(Qt::CTRL | Qt::Key_End), view([](V v) { v->goToPage(v->pageCount() - 1); }));
     m_goTo = addAction(tr("ページ番号を入力"), {}, QKeySequence(Qt::CTRL | Qt::Key_G), [this] {
-        m_pageInput->setFocus();
-        m_pageInput->selectAll();
+        goToPageNumber();
     });
     m_back = addAction(tr("前に見ていた場所へ戻る"), {}, QKeySequence(Qt::ALT | Qt::Key_Left), view([](V v) { v->goBack(); }));
     m_forward = addAction(tr("次に見ていた場所へ進む"), {}, QKeySequence(Qt::ALT | Qt::Key_Right), view([](V v) { v->goForward(); }));
@@ -329,12 +495,30 @@ void MainWindow::buildActions()
     m_repeat = addAction(tr("ほかのページの同じ場所にも押す…"), "repeat", {}, [this] { repeatMark(); });
     m_repeat->setIconText(tr("ほかのページにも"));
     m_repeat->setToolTip(tr("選んでいる印鑑や書き込みを、ほかのページの同じ場所にも置く"));
-    m_showPanel = addAction(tr("右の設定の欄"), {}, {}, [this] {
+    m_showPanel = addAction(tr("右の設定の欄"), "panel", QKeySequence(Qt::SHIFT | Qt::Key_F4), [this] {
         QSettings().setValue("view/panel", m_showPanel->isChecked());
         setChromeVisible();
     });
     m_showPanel->setCheckable(true);
     m_showPanel->setChecked(QSettings().value("view/panel", true).toBool());
+    m_showPanel->setToolTip(tr("右にある設定の欄を出す、しまう（Shift＋F4）"));
+    m_fold = addAction(tr("道具の列をたたむ"), {}, QKeySequence(Qt::CTRL | Qt::Key_F1), [this] {
+        QSettings().setValue("view/foldTools", m_fold->isChecked());
+        setChromeVisible();
+    });
+    m_fold->setCheckable(true);
+    m_fold->setChecked(QSettings().value("view/foldTools", false).toBool());
+    m_customize = addAction(tr("ボタンの並びと大きさを変える…"), {}, {}, [this] { customize("top"); });
+    const auto stampTool = [this](const QString& text, const QString& shortText, const QString& icon, const std::function<void()>& run) {
+        QAction* a = addAction(text, icon, {}, run);
+        a->setIconText(shortText);
+        m_documentActions.push_back(a);
+        return a;
+    };
+    m_stampText = stampTool(tr("印鑑を文字で作る…"), tr("文字で作る"), "stamp", [this] { m_stampPanel->createFromText(); });
+    m_stampImage = stampTool(tr("印鑑を画像から作る…"), tr("画像から作る"), "image", [this] { m_stampPanel->createFromImage(); });
+    m_stampProfile = stampTool(tr("印鑑に入れる名前の設定…"), tr("名前の設定"), "profile", [this] { m_stampPanel->setProfile(); });
+    m_seam = stampTool(tr("割印を押す…"), tr("割印を押す"), "seam", [this] { m_stampPanel->chooseSeam(); });
 
     // 上のボタンに出す短い名前
     const std::pair<QAction*, QString> captions[] = {
@@ -389,6 +573,65 @@ void MainWindow::buildActions()
     m_documentActions.insert(m_documentActions.end(), others);
     for (QAction* a : m_spreads->actions())
         m_documentActions.push_back(a);
+    nameTools();
+}
+
+// 列に置ける道具に、並びを覚えるための名札と、ボタン用の絵と短い名前を付ける。
+// 名札は設定に残るので、あとから変えない
+void MainWindow::nameTools()
+{
+    struct Name {
+        QAction* action;
+        const char* id;
+        const char* icon = nullptr; // もう絵があるものは nullptr
+        QString caption{};
+    };
+    const QList<QAction*> spreads = m_spreads->actions();
+    const std::pair<QString, std::vector<Name>> groups[] = {
+        {tr("ファイル"),
+         {{m_open, "open"}, {m_save, "save"}, {m_saveAs, "save-as", "save-as", tr("別名で保存")}, {m_print, "print"}, {m_compress, "compress", "compress", tr("小さくして保存")},
+          {m_web, "web", "web", tr("Web 用に保存")}, {m_archive, "archive", "archive", tr("長期保存用")}, {m_combine, "combine", "combine", tr("まとめる")},
+          {m_fromOffice, "from-office", "from-office", tr("Office から PDF")}, {m_clipboardToPdf, "clipboard-pdf", "clipboard-pdf", tr("画像から PDF")},
+          {m_convert, "convert", "convert", tr("ほかの形式に")}, {m_attachments, "attachments", "attachment", tr("添付ファイル")}, {m_properties, "properties"},
+          {m_close, "close", "close-file"}, {m_newWindow, "window-new", "window-new", tr("新しいウィンドウ")}, {m_toNewWindow, "window-move", "window-move", tr("別ウィンドウへ")}}},
+        {tr("編集"),
+         {{m_undo, "undo"}, {m_redo, "redo"}, {m_copy, "copy", "copy"}, {m_selectPage, "select-page", "select-all", tr("文字を全部選ぶ")}, {m_copyArea, "copy-area"}, {m_find, "find"},
+          {m_findNext, "find-next", "find-next"}, {m_findPrevious, "find-previous", "find-previous"}, {m_searchFolder, "search-folder", "search-folder", tr("フォルダを検索")},
+          {m_replaceText, "replace-text", "find-replace", tr("探して置き換え")}, {m_insertImage, "insert-image", "image", tr("画像を入れる")}, {m_insertLink, "insert-link", "link", tr("リンクを作る")},
+          {m_rewrite, "rewrite", "word", tr("Word で書き直す")}}},
+        {tr("表示"),
+         {{m_zoomIn, "zoom-in"}, {m_zoomOut, "zoom-out"}, {m_actual, "actual-size", "actual-size"}, {m_fitWidth, "fit-width"}, {m_fitPage, "fit-page"}, {m_previous, "previous"}, {m_next, "next"},
+          {m_first, "first-page", "first-page", tr("最初へ")}, {m_last, "last-page", "last-page", tr("最後へ")}, {m_goTo, "go-to", "go-to", tr("番号で移動")}, {m_back, "back", "back", tr("見ていた所へ")},
+          {m_forward, "forward", "forward", tr("次の所へ")}, {spreads[0], "single"}, {spreads[1], "facing"}, {spreads[2], "facing-cover"}, {m_rightToLeft, "right-bound", "right-bound", tr("右とじ")},
+          {m_rotateLeft, "view-rotate-left"}, {m_rotateRight, "view-rotate-right"}, {m_hand, "hand"}, {m_fullScreen, "full-screen"}, {m_slideShow, "slideshow"}, {m_readAloud, "read-aloud"},
+          {m_sidebar, "sidebar"}, {m_showPanel, "panel", nullptr, tr("右の設定")}, {m_customize, "customize", "toolbar", tr("ボタンの設定")}}},
+        {tr("書き込み"), {{m_repeat, "repeat"}, {m_flatten, "flatten"}}},
+        {tr("印鑑"), {{m_stampText, "stamp-text"}, {m_stampImage, "stamp-image"}, {m_stampProfile, "stamp-profile"}, {m_seam, "seam"}}},
+        {tr("ページ"), {{m_resizeSheets, "resize-sheets"}, {m_addBookmark, "bookmark", "bookmark", tr("しおりを追加")}}},
+        {tr("フォーム"),
+         {{m_detectFields, "detect-fields", "form-detect", tr("欄を見つける")}, {m_exportForm, "form-export", "form-export", tr("内容を書き出す")}, {m_importForm, "form-import", "form-import", tr("内容を読み込む")},
+          {m_mergeForm, "form-merge", "form-merge", tr("CSV から作る")}, {m_clearForm, "form-clear", "form-clear", tr("はじめの値に")}, {m_flattenForm, "form-flatten", "form-flatten", tr("欄を焼き付ける")}}},
+        {tr("守る・署名"),
+         {{m_redactAreas, "redact-areas"}, {m_redactText, "redact-text"}, {m_redactSelection, "redact-selection", "redact-text", tr("選んだ文字を塗る")}, {m_redactPages, "redact-pages", "redact-page", tr("ページを塗る")},
+          {m_applyRedaction, "redact-apply"}, {m_cleanHidden, "clean-hidden"}, {m_sign, "sign"}, {m_signatures, "signatures"}, {m_certificate, "certificate"}, {m_protect, "protect"}, {m_unprotect, "unprotect"}}},
+        {tr("ツール"), {{m_ocr, "ocr"}, {m_compare, "compare"}, {m_batch, "batch", "batch", tr("まとめて処理")}, {m_guide, "guide", "guide", tr("使い方")}}}};
+    for (const auto& [group, names] : groups) {
+        for (const Name& n : names) {
+            n.action->setObjectName(n.id);
+            if (n.icon)
+                m_icons.emplace_back(n.action, n.icon);
+            if (!n.caption.isEmpty())
+                n.action->setIconText(n.caption);
+            m_namedTools.push_back({n.action, group});
+        }
+        if (group == tr("書き込み"))
+            for (QAction* a : m_markBar->tools())
+                m_namedTools.push_back({a, group});
+        if (group == tr("ページ"))
+            for (QAction* a : m_pages->actions())
+                if (a)
+                    m_namedTools.push_back({a, group});
+    }
 }
 
 ToolContext MainWindow::tools()
@@ -417,11 +660,12 @@ void MainWindow::buildMenus()
 {
     QMenu* file = menuBar()->addMenu(tr("ファイル(&F)"));
     file->addAction(m_open);
+    file->addActions({m_newWindow, m_toNewWindow});
     m_recentMenu = file->addMenu(tr("最近使ったファイル"));
     file->addSeparator();
     file->addActions({m_save, m_saveAs, m_compress, m_web, m_archive});
     file->addSeparator();
-    file->addAction(tr("PDF と画像をまとめる…"), this, [this] { combineFiles({}); });
+    file->addAction(m_combine);
     file->addActions({m_fromOffice, m_clipboardToPdf, m_convert});
     file->addSeparator();
     file->addActions({m_attachments, m_properties});
@@ -454,7 +698,9 @@ void MainWindow::buildMenus()
     viewMenu->addSeparator();
     viewMenu->addActions({m_hand, m_slideShow, m_readAloud});
     viewMenu->addSeparator();
-    viewMenu->addActions({m_sidebar, m_showPanel, m_fullScreen});
+    viewMenu->addActions({m_sidebar, m_showPanel, m_fold, m_fullScreen});
+    viewMenu->addSeparator();
+    viewMenu->addAction(m_customize);
     viewMenu->addSeparator();
 
     QMenu* size = viewMenu->addMenu(tr("画面の文字の大きさ"));
@@ -490,12 +736,19 @@ void MainWindow::buildMenus()
         a->setChecked(theme::savedMode() == mode);
         modes->addAction(a);
     }
+    // ほかのウィンドウで変えたときも、印を合わせる
+    connect(viewMenu, &QMenu::aboutToShow, this, [sizes, modes] {
+        sizes->actions()[theme::savedTextSize()]->setChecked(true);
+        modes->actions()[int(theme::savedMode())]->setChecked(true);
+    });
 
     QMenu* marks = menuBar()->addMenu(tr("書き込み(&M)"));
     marks->addAction(tr("印鑑を押す"), this, [this] {
         if (currentTab())
             setMode(Mode::Stamp);
     });
+    marks->addActions({m_stampText, m_stampImage, m_stampProfile, m_seam});
+    marks->addSeparator();
     marks->addAction(m_repeat);
     marks->addSeparator();
     for (QAction* a : m_markBar->tools())
@@ -554,8 +807,8 @@ void MainWindow::buildTop()
     m_pageInput->setToolTip(tr("見たいページの番号を入れて、Enter キーを押します"));
     m_pageInput->setFixedWidth(64);
     m_pageTotal = new QLabel;
-    m_top->addField(m_pageInput);
-    m_top->addField(m_pageTotal);
+    m_top->addField(m_pageInput, "page-input");
+    m_top->addField(m_pageTotal, "page-input");
     m_top->addTool(m_next);
     m_top->addGap();
     m_top->addTool(m_zoomOut);
@@ -566,14 +819,16 @@ void MainWindow::buildTop()
     for (const int percent : {50, 75, 100, 125, 150, 200, 300, 400})
         m_zoomInput->addItem(QStringLiteral("%1%").arg(percent));
     m_zoomInput->setFixedWidth(96);
-    m_top->addField(m_zoomInput);
+    m_top->addField(m_zoomInput, "zoom-input");
     for (QAction* a : {m_zoomIn, m_fitWidth, m_fitPage})
         m_top->addTool(a);
     m_top->addGap();
-    for (QAction* a : {m_hand, m_find, m_sidebar})
+    for (QAction* a : {m_hand, m_find, m_sidebar, m_showPanel})
         m_top->addTool(a);
-    for (QAction* a : {m_redo, m_sidebar, m_fitPage})
+    for (QAction* a : {m_redo, m_fitWidth, m_fitPage, m_hand}) // メニューやキーでも使えるもの
         a->setPriority(QAction::LowPriority);
+    for (QAction* a : {m_next, m_sidebar, m_showPanel}) // 狭い画面でも残す
+        a->setPriority(QAction::HighPriority);
 
     connect(m_pageInput, &QLineEdit::returnPressed, this, [this] {
         DocumentTab* tab = currentTab();
@@ -619,7 +874,23 @@ void MainWindow::buildModes()
     m_modeTabs->setFocusPolicy(Qt::TabFocus);
     for (const QString& name : {tr("見る"), tr("書き込み"), tr("印鑑"), tr("文字を直す"), tr("フォーム"), tr("ページの整理"), tr("守る・署名")})
         m_modeTabs->addTab(name);
-    layout->addWidget(m_modeTabs);
+    m_modeTabs->setToolTip(tr("ダブルクリックすると、下の道具の列をたたみます。もう一度で元に戻ります"));
+    connect(m_modeTabs, &QTabBar::tabBarDoubleClicked, this, [this](int index) {
+        if (index >= 0)
+            m_fold->trigger();
+    });
+    auto* tabRow = new QHBoxLayout;
+    tabRow->setContentsMargins(0, 0, 10, 0);
+    tabRow->addWidget(m_modeTabs);
+    tabRow->addStretch();
+    m_foldButton = new QToolButton;
+    m_foldButton->setObjectName("foldButton");
+    m_foldButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_foldButton->setFocusPolicy(Qt::TabFocus);
+    m_foldButton->setIconSize({20, 20});
+    connect(m_foldButton, &QToolButton::clicked, m_fold, &QAction::trigger);
+    tabRow->addWidget(m_foldButton);
+    layout->addLayout(tabRow);
     m_modeRows = new QStackedWidget;
     m_modeRows->setObjectName("toolArea");
     m_modeRows->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -634,20 +905,12 @@ void MainWindow::buildModes()
                 strip->addGap();
         m_modeRows->addWidget(strip);
     };
-    const auto own = [this](const QString& text, const QString& icon, auto run) {
-        auto* a = new QAction(text, this);
-        m_icons.emplace_back(a, icon);
-        connect(a, &QAction::triggered, this, run);
-        return a;
-    };
     const QList<QAction*> spreads = m_spreads->actions();
     row({spreads[0], spreads[1], spreads[2], nullptr, m_rotateLeft, m_rotateRight, m_fullScreen, m_slideShow, nullptr, m_readAloud, m_copyArea, m_ocr, m_compare, m_properties});
     m_modeRows->addWidget(m_markBar);
     m_markBar->addGap();
     m_markBar->addTool(m_flatten);
-    row({own(tr("文字で作る"), "stamp", [this] { m_stampPanel->createFromText(); }), own(tr("画像から作る"), "image", [this] { m_stampPanel->createFromImage(); }),
-         own(tr("名前の設定"), "profile", [this] { m_stampPanel->setProfile(); }), nullptr,
-         own(tr("割印を押す"), "seam", [this] { m_stampPanel->chooseSeam(); }), m_repeat});
+    row({m_stampText, m_stampImage, m_stampProfile, nullptr, m_seam, m_repeat});
     m_modeRows->addWidget(m_editBar); // 文字を直すときと、フォームを作るときで同じ列を使う
     std::vector<QAction*> pages = m_pages->actions();
     pages.push_back(m_resizeSheets);
@@ -658,6 +921,156 @@ void MainWindow::buildModes()
         if (!m_changingMode)
             setMode(Mode(i));
     });
+
+    // 利用者が並べ替えられる列。文字を直すときとフォームを作るときは、同じ列を別々の並びで使う
+    const auto strip = [this](int i) { return static_cast<ToolStrip*>(m_modeRows->widget(i)); };
+    const auto idsOf = [](const std::vector<QAction*>& actions) {
+        QStringList ids;
+        for (const QAction* a : actions)
+            ids << a->objectName();
+        return ids;
+    };
+    m_strips = {{"top", tr("いちばん上の列"), m_top, m_top->defaults()},
+                {"view", tr("［見る］の列"), strip(0), strip(0)->defaults()},
+                {"mark", tr("［書き込み］の列"), strip(1), strip(1)->defaults()},
+                {"stamp", tr("［印鑑］の列"), strip(2), strip(2)->defaults()},
+                {"content", tr("［文字を直す］の列"), m_editBar, idsOf(m_editBar->contentTools())},
+                {"form", tr("［フォーム］の列"), m_editBar, idsOf(m_editBar->formTools())},
+                {"pages", tr("［ページの整理］の列"), strip(4), strip(4)->defaults()},
+                {"protect", tr("［守る・署名］の列"), strip(5), strip(5)->defaults()}};
+    for (const StripRow& r : m_strips)
+        if (r.key != "form")
+            connect(r.strip, &ToolStrip::menuRequested, this, [this, key = r.key](const QString& id, const QPoint& at) {
+                showStripMenu(key == "content" && m_mode == Mode::Form ? QStringLiteral("form") : key, id, at);
+            });
+}
+
+// ---- ボタンの並び
+
+QStringList MainWindow::planFor(const QString& key) const
+{
+    const QString saved = QSettings().value("toolbar/" + key).toString(); // 例：1:open,save,|,print（先頭は形式の版）
+    if (saved.startsWith("1:"))
+        return saved.mid(2).split(u',', Qt::SkipEmptyParts);
+    return std::ranges::find(m_strips, key, &StripRow::key)->defaults;
+}
+
+void MainWindow::savePlan(const QString& key, const QStringList& ids)
+{
+    if (ids == std::ranges::find(m_strips, key, &StripRow::key)->defaults)
+        QSettings().remove("toolbar/" + key);
+    else
+        QSettings().setValue("toolbar/" + key, "1:" + ids.join(u','));
+    for (MainWindow* window : std::as_const(s_windows))
+        window->applyToolbars();
+}
+
+void MainWindow::applyToolbars()
+{
+    const auto find = [this](const QString& id) -> QAction* {
+        for (const NamedTool& t : m_namedTools)
+            if (t.action->objectName() == id)
+                return t.action;
+        return nullptr;
+    };
+    for (const StripRow& r : m_strips) {
+        if (r.strip == m_editBar && (r.key == "form") != (m_mode == Mode::Form))
+            continue;
+        r.strip->setPlan(planFor(r.key), find);
+        r.strip->refreshSize();
+    }
+}
+
+void MainWindow::showStripMenu(const QString& key, const QString& id, const QPoint& position)
+{
+    QMenu menu(this);
+    const QAction* change = menu.addAction(theme::icon("toolbar"), m_customize->text());
+    const QAction* hide = id.isEmpty() ? nullptr : menu.addAction(tr("このボタンを外す"));
+    menu.addSeparator();
+    const QAction* reset = menu.addAction(tr("この列をはじめに戻す"));
+    const QAction* chosen = menu.exec(position);
+    if (!chosen)
+        return;
+    if (chosen == change) {
+        customize(key);
+    } else if (chosen == hide) {
+        QStringList plan = planFor(key);
+        plan.removeAll(id);
+        savePlan(key, plan);
+    } else if (chosen == reset) {
+        savePlan(key, std::ranges::find(m_strips, key, &StripRow::key)->defaults);
+    }
+}
+
+void MainWindow::customize(const QString& key)
+{
+    const Mode before = m_mode;
+    const int size = theme::savedIconSize();
+    std::vector<ToolRow> rows;
+    QHash<QString, QStringList> saved;
+    for (const StripRow& r : m_strips) {
+        ToolRow row{r.key, r.title, planFor(r.key), r.defaults, {}};
+        saved[r.key] = row.plan;
+        const auto choose = [&row](const QAction* a, const QString& group, const QString& name = {}) {
+            QString text = name.isEmpty() ? a->text() : name;
+            row.choices.push_back({a->objectName(), text.remove(u'…'), group, a->icon()});
+        };
+        if (r.key == "top") {
+            row.choices.push_back({"page-input", tr("ページ番号の欄"), tr("入力する欄"), theme::icon("go-to")});
+            row.choices.push_back({"zoom-input", tr("表示の大きさの欄"), tr("入力する欄"), theme::icon("actual-size")});
+        }
+        // 編集の列にはじめからある道具は、その編集をしている間だけ使える
+        QStringList same;
+        if (r.strip == m_editBar) {
+            for (const QAction* a : r.key == "form" ? m_editBar->formTools() : m_editBar->contentTools())
+                choose(a, tr("この列だけの道具"));
+            same = r.key == "form" ? QStringList{"detect-fields"} : QStringList{"insert-image", "insert-link", "replace-text", "rewrite"};
+        }
+        for (const NamedTool& t : m_namedTools)
+            if (!same.contains(t.action->objectName()))
+                choose(t.action, t.group, t.action == m_readAloud ? tr("ここから読み上げる") : QString());
+        rows.push_back(std::move(row));
+    }
+    const auto show = [this](const QString& k) { // 変える列を、後ろに出しておく
+        const QStringList keys{"view", "mark", "stamp", "content", "form", "pages", "protect"};
+        if (const int i = int(keys.indexOf(k)); i >= 0 && currentTab())
+            setMode(Mode(i));
+    };
+    ToolbarDialog dialog(std::move(rows), key, size, this);
+    connect(&dialog, &ToolbarDialog::rowChosen, this, show);
+    connect(&dialog, &ToolbarDialog::planChanged, this, &MainWindow::savePlan);
+    const auto setSize = [](int s) {
+        theme::saveIconSize(s);
+        for (MainWindow* window : std::as_const(s_windows))
+            window->applyToolbars();
+    };
+    connect(&dialog, &ToolbarDialog::iconSizeChanged, this, setSize);
+    show(key);
+    if (!dialog.run()) {
+        for (auto i = saved.cbegin(); i != saved.cend(); ++i)
+            savePlan(i.key(), i.value());
+        setSize(size);
+    }
+    if (currentTab())
+        setMode(before);
+}
+
+void MainWindow::goToPageNumber()
+{
+    if (m_pageInput->isVisible()) {
+        m_pageInput->setFocus();
+        m_pageInput->selectAll();
+        return;
+    }
+    // 全画面のときや、番号の欄を外しているとき
+    DocumentTab* tab = currentTab();
+    if (!tab || !tab->isOpen())
+        return;
+    bool ok = false;
+    const int count = tab->view()->pageCount();
+    const int page = QInputDialog::getInt(this, tr("ページの移動"), tr("ページ番号（1～%1）").arg(count), tab->view()->currentPage() + 1, 1, count, 1, &ok);
+    if (ok)
+        tab->view()->goToPage(page - 1);
 }
 
 QWidget* MainWindow::buildPanel()
@@ -704,7 +1117,10 @@ void MainWindow::setMode(Mode mode)
 
 void MainWindow::showMode(Mode mode)
 {
+    const bool wasForm = m_mode == Mode::Form;
     m_mode = mode;
+    if (wasForm != (mode == Mode::Form))
+        applyToolbars(); // 編集の列は、フォームのときだけ別の並びになる
     const bool was = std::exchange(m_changingMode, true);
     m_modeTabs->setCurrentIndex(int(mode));
     m_changingMode = was;
@@ -742,6 +1158,13 @@ void MainWindow::setChromeVisible()
     m_handHint->setVisible(any);
     m_topArea->setVisible(!full && any);
     m_modeArea->setVisible(!full && any);
+    const bool folded = m_fold->isChecked();
+    m_modeRows->setVisible(!folded);
+    m_foldButton->setText(folded ? tr("道具を出す") : tr("たたむ"));
+    m_foldButton->setToolTip(folded ? tr("道具の列を出す（Ctrl＋F1）") : tr("道具の列をたたんで、紙面を広く使う（Ctrl＋F1）"));
+    m_foldButton->setIcon(theme::icon(folded ? "unfold" : "fold"));
+    if (!full)
+        m_screenHint->hide();
     m_panel->setVisible(!full && any && m_showPanel->isChecked());
 }
 
@@ -749,6 +1172,7 @@ void MainWindow::refreshIcons()
 {
     for (const auto& [action, name] : m_icons)
         action->setIcon(theme::icon(name));
+    m_foldButton->setIcon(theme::icon(m_fold->isChecked() ? "unfold" : "fold"));
     m_markBar->refreshIcons();
     m_editBar->refreshIcons();
     m_pages->refreshIcons();
@@ -858,23 +1282,29 @@ void MainWindow::chooseFiles()
 // 使い方ガイドを開く。利用者の書類ではないので、次に開くフォルダは変えない
 void MainWindow::addOrShow(const QString& path)
 {
-    for (int i = 0; i < m_tabs->count(); ++i)
-        if (static_cast<DocumentTab*>(m_tabs->widget(i))->path() == path) {
-            m_tabs->setCurrentIndex(i);
-            return;
-        }
-    addTab(path);
+    if (!showOpened(path))
+        addTab(path);
+}
+
+bool MainWindow::showOpened(const QString& path)
+{
+    for (MainWindow* window : std::as_const(s_windows))
+        for (int i = 0; i < window->m_tabs->count(); ++i)
+            if (samePath(static_cast<DocumentTab*>(window->m_tabs->widget(i))->path(), path)) {
+                window->m_tabs->setCurrentIndex(i);
+                if (window != latest())
+                    window->bringToFront();
+                return true;
+            }
+    return false;
 }
 
 void MainWindow::openFile(const QString& given)
 {
     const QFileInfo info(given);
     const QString path = info.absoluteFilePath();
-    for (int i = 0; i < m_tabs->count(); ++i)
-        if (static_cast<DocumentTab*>(m_tabs->widget(i))->path() == path) {
-            m_tabs->setCurrentIndex(i);
-            return;
-        }
+    if (showOpened(path))
+        return;
     if (!info.isFile()) {
         QMessageBox::warning(this, tr("開けませんでした"), tr("ファイルが見つかりません。\n%1").arg(QDir::toNativeSeparators(path)));
         return;
@@ -885,38 +1315,47 @@ void MainWindow::openFile(const QString& given)
 
 DocumentTab* MainWindow::addTab(const QString& path)
 {
-    const QFileInfo info(path);
     auto* tab = new DocumentTab(m_context, path);
-    tab->setSidebarVisible(m_sidebar->isChecked());
     tab->setStartPage(QSettings().value("recent/pages").toMap().value(path).toInt());
+    adopt(tab);
+    return tab;
+}
 
+// このウィンドウのタブにする。新しく開いたときと、ほかのウィンドウから移ってきたとき
+void MainWindow::adopt(DocumentTab* tab)
+{
+    auto* link = new QObject(this);
+    m_links.insert(tab, link);
+    tab->setSidebarVisible(!isFullScreen() && m_sidebar->isChecked());
     tab->view()->marks()->setAuthor(StampLibrary::profile().name);
-    m_pages->attach(tab);
-    m_editBar->attach(tab->view());
-    connect(tab->view()->editing(), &EditLayer::signatureChosen, this, [this](int page, const pdf::Field& f) { signField(tools(), page, f); });
-    connect(tab, &DocumentTab::stateChanged, this, &MainWindow::updateState);
-    connect(tab, &DocumentTab::textEdited, this, [this](bool overlaps, bool) {
+    m_pages->attach(tab, link);
+    m_editBar->attach(tab->view(), link);
+    connect(tab->view()->editing(), &EditLayer::signatureChosen, link, [this](int page, const pdf::Field& f) { signField(tools(), page, f); });
+    connect(tab, &DocumentTab::stateChanged, link, [this] { updateState(); });
+    connect(tab, &DocumentTab::textEdited, link, [this](bool overlaps, bool) {
         statusBar()->showMessage(overlaps ? tr("直した文字が、後ろの文字に重なっています。文字を減らすか、［元に戻す］を押してください")
                                           : tr("直した文字が、紙からはみ出しています。文字を減らすか、［元に戻す］を押してください"), 15000);
     });
-    connect(tab, &DocumentTab::editFailed, this, [this](const QString& detail) {
+    connect(tab, &DocumentTab::editFailed, link, [this](const QString& detail) {
         QMessageBox::warning(this, tr("変更できませんでした"), detail);
     });
-    connect(tab->view()->marks(), &MarkLayer::stamped, this, [this](const QString& id) {
+    connect(tab->view()->marks(), &MarkLayer::stamped, link, [this](const QString& id) {
         if (const auto s = m_stamps->find(id); s && s->uses("serial"))
             StampLibrary::setNextSerial(id, StampLibrary::nextSerial(id) + 1);
     });
-    connect(tab->view(), &PageView::repeatRequested, this, &MainWindow::repeatMark);
-    connect(tab->view()->marks(), &MarkLayer::toolChanged, this, &MainWindow::followView);
-    connect(tab->view()->editing(), &EditLayer::modeChanged, this, &MainWindow::followView);
-    connect(tab->view(), &PageView::handToolChanged, m_hand, &QAction::setChecked);
-    connect(tab->view()->marks(), &MarkLayer::toolChanged, statusBar(), &QStatusBar::clearMessage);
-    connect(tab->view()->marks(), &MarkLayer::selectionChanged, this, &MainWindow::updateState);
-    connect(tab, &DocumentTab::opened, this, [this, tab] {
+    connect(tab->view(), &PageView::repeatRequested, link, [this] { repeatMark(); });
+    connect(tab->view()->marks(), &MarkLayer::toolChanged, link, [this] { followView(); });
+    connect(tab->view()->editing(), &EditLayer::modeChanged, link, [this] { followView(); });
+    connect(tab->view(), &PageView::handToolChanged, link, [this](bool on) { m_hand->setChecked(on); });
+    connect(tab->view()->marks(), &MarkLayer::toolChanged, link, [this] { statusBar()->clearMessage(); });
+    connect(tab->view()->marks(), &MarkLayer::selectionChanged, link, [this] { updateState(); });
+    connect(tab, &DocumentTab::opened, link, [this, tab] {
         remember(tab);
         updateState();
     });
-    connect(tab, &DocumentTab::failed, this, [this, tab, path](const QString& detail) {
+    connect(tab, &DocumentTab::failed, link, [this, tab](const QString& detail) {
+        const QString path = tab->path();
+        release(tab);
         m_tabs->removeTab(m_tabs->indexOf(tab));
         tab->deleteLater();
         updateState();
@@ -926,17 +1365,27 @@ DocumentTab* MainWindow::addTab(const QString& path)
         box.setDetailedText(detail);
         box.exec();
     });
-    connect(tab->view(), &PageView::pageChanged, this, &MainWindow::updatePage);
-    connect(tab->view(), &PageView::zoomChanged, this, &MainWindow::updateState);
-    connect(tab->view(), &PageView::historyChanged, this, &MainWindow::updateState);
-    connect(tab->view(), &PageView::selectionChanged, this, &MainWindow::updateState);
-    connect(tab->view(), &PageView::linkActivated, this, &MainWindow::confirmLink);
+    connect(tab->view(), &PageView::pageChanged, link, [this] { updatePage(); });
+    connect(tab->view(), &PageView::zoomChanged, link, [this] { updateState(); });
+    connect(tab->view(), &PageView::historyChanged, link, [this] { updateState(); });
+    connect(tab->view(), &PageView::selectionChanged, link, [this] { updateState(); });
+    connect(tab->view(), &PageView::linkActivated, link, [this](const QString& uri) { confirmLink(uri); });
 
-    QString title = info.fileName();
+    QString title = QFileInfo(tab->path()).fileName();
     const int index = m_tabs->addTab(tab, title.replace(u'&', "&&"));
     m_tabs->setCurrentIndex(index);
     updateState();
-    return tab;
+}
+
+void MainWindow::release(DocumentTab* tab)
+{
+    QObject* link = m_links.take(tab);
+    if (!link)
+        return;
+    // 今の処理の途中で呼ばれることがあるので、消すのはあとにする
+    for (QObject* sender : std::initializer_list<QObject*>{tab, tab->view(), tab->view()->marks(), tab->view()->editing(), tab->thumbnails()})
+        sender->disconnect(link);
+    link->deleteLater();
 }
 
 bool MainWindow::confirmClose(DocumentTab* tab)
@@ -962,9 +1411,11 @@ bool MainWindow::closeTab(int index)
     if (!tab || !confirmClose(tab))
         return false;
     remember(tab);
+    release(tab);
     m_tabs->removeTab(m_tabs->indexOf(tab));
     delete tab;
-    refreshWelcome();
+    for (MainWindow* window : std::as_const(s_windows))
+        window->refreshWelcome();
     updateState();
     return true;
 }
@@ -990,11 +1441,12 @@ bool MainWindow::save(DocumentTab* tab, bool askName)
             return false;
         if (QFileInfo(path).suffix().isEmpty())
             path += ".pdf";
-        for (int i = 0; i < m_tabs->count(); ++i)
-            if (auto* other = static_cast<DocumentTab*>(m_tabs->widget(i)); other != tab && other->path() == path) {
-                QMessageBox::warning(this, tr("保存"), tr("そのファイルは別のタブで開いています。違う名前にしてください"));
-                return false;
-            }
+        for (const MainWindow* window : std::as_const(s_windows))
+            for (const DocumentTab* other : window->m_links.keys())
+                if (other != tab && samePath(other->path(), path)) {
+                    QMessageBox::warning(this, tr("保存"), tr("そのファイルは別のタブで開いています。違う名前にしてください"));
+                    return false;
+                }
     }
     statusBar()->showMessage(tr("保存しています…"));
     const QString error = tab->save(path);
@@ -1025,11 +1477,12 @@ void MainWindow::exportCopy(const QString& title, const QString& suffix, const p
         return;
     if (QFileInfo(path).suffix().isEmpty())
         path += ".pdf";
-    for (int i = 0; i < m_tabs->count(); ++i)
-        if (QFileInfo(static_cast<DocumentTab*>(m_tabs->widget(i))->path()) == QFileInfo(path)) {
-            QMessageBox::warning(this, title, tr("開いているファイルとは違う名前にしてください"));
-            return;
-        }
+    for (const MainWindow* window : std::as_const(s_windows))
+        for (const DocumentTab* other : window->m_links.keys())
+            if (QFileInfo(other->path()) == QFileInfo(path)) {
+                QMessageBox::warning(this, title, tr("開いているファイルとは違う名前にしてください"));
+                return;
+            }
     statusBar()->showMessage(tr("保存しています…"));
     const QString error = tab->perform([path, options](pdf::Document& d) { d.exportTo(toPath(path), options); });
     statusBar()->clearMessage();
@@ -1196,6 +1649,39 @@ void MainWindow::toggleFullScreen()
     setWindowState(windowState() ^ Qt::WindowFullScreen);
     setChromeVisible();
     m_fullScreen->setChecked(full);
+    if (full)
+        showScreenHint();
+}
+
+// 全画面ではメニューもボタンも見えなくなるので、戻り方をしばらく出しておく
+void MainWindow::showScreenHint()
+{
+    m_screenHint->show();
+    m_screenHint->raise();
+    placeScreenHint();
+    auto* timer = m_screenHint->findChild<QTimer*>();
+    if (!timer) {
+        timer = new QTimer(m_screenHint);
+        timer->setSingleShot(true);
+        connect(timer, &QTimer::timeout, m_screenHint, &QWidget::hide);
+    }
+    timer->start(kScreenHintTime);
+}
+
+void MainWindow::placeScreenHint()
+{
+    QFont large = font();
+    large.setPointSizeF(large.pointSizeF() * 1.4);
+    m_screenHint->setFont(large);
+    m_screenHint->adjustSize();
+    m_screenHint->move((centralWidget()->width() - m_screenHint->width()) / 2, 36);
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    if (m_screenHint && m_screenHint->isVisible())
+        QTimer::singleShot(0, this, &MainWindow::placeScreenHint);
 }
 
 void MainWindow::startSlideShow()
@@ -1252,6 +1738,7 @@ void MainWindow::updateState()
     for (QAction* a : m_documentActions)
         a->setEnabled(open);
     m_close->setEnabled(tab != nullptr);
+    m_toNewWindow->setEnabled(m_tabs->count() > 1);
     m_copy->setEnabled(open && (tab->view()->hasSelection() || tab->view()->marks()->selected()));
     m_unprotect->setEnabled(open && tab->info()->encrypted);
     m_repeat->setEnabled(open && tab->view()->marks()->selected());
@@ -1387,6 +1874,8 @@ void MainWindow::changeEvent(QEvent* event)
 {
     if (event->type() == QEvent::PaletteChange && m_panel)
         refreshIcons();
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && s_windows.removeAll(this) > 0)
+        s_windows.append(this);
     if (event->type() == QEvent::WindowStateChange && m_panel)
         setChromeVisible();
     QMainWindow::changeEvent(event);

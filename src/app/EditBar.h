@@ -27,9 +27,11 @@ class EditBar : public ToolStrip {
 public:
     explicit EditBar(std::function<ToolContext()> tools, QWidget* parent = nullptr);
     void setView(PageView* view);
-    void attach(PageView* view); // 紙面からの頼みごと（画像の差し替え、欄の設定など）をつなぐ
+    void attach(PageView* view, QObject* link); // link を消すと外れる。 紙面からの頼みごと（画像の差し替え、欄の設定など）をつなぐ
     void refreshIcons();
 
+    const std::vector<QAction*>& contentTools() const { return m_contentActions; }
+    const std::vector<QAction*>& formTools() const { return m_formActions; }
     QAction* contentMode() const { return m_content; }
     QAction* formMode() const { return m_form; }
     QWidget* panel() const { return m_panel; }
@@ -38,6 +40,7 @@ private:
     QAction* add(std::vector<QAction*>& group, const QString& text, const QString& icon, const std::function<void()>& run);
     void sync();
     void showSelection();
+    void updateHint();
     void addField(pdf::FieldType type);
     void restyle(const LineStyle& style);
     void mirror(); // 紙面に出す書式の道具を、右の欄に合わせる

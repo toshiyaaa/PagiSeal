@@ -1,4 +1,5 @@
-# Linux 版をビルドしてテストし、Flatpak を作る
+# Linux 版をビルドしてテストし、Flatpak を作る。
+# コミットの説明に [skip tests] と書くと、テストと起動の確認を省いて、ファイルだけを作る
 name: Flatpak
 
 on:
@@ -28,11 +29,12 @@ jobs:
             ~/.cache/pagiseal-build/kde-6.11/fonts
           key: mupdf-${{ hashFiles('scripts/fetch_mupdf.sh', 'scripts/mupdf-vertical.patch', 'scripts/fetch_fonts.sh') }}
       - name: Build and test
+        if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}
         run: |
           mkdir -p "$HOME/shots"
           PAGISEAL_SHOTS="$HOME/shots" ./scripts/build.sh
       - name: Keep the built MuPDF
-        if: always() && steps.mupdf.outputs.cache-hit != 'true'
+        if: ${{ always() && steps.mupdf.outputs.cache-hit != 'true' && !contains(github.event.head_commit.message, '[skip tests]') }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -40,8 +42,11 @@ jobs:
             ~/.cache/pagiseal-build/kde-6.11/fonts
           key: ${{ steps.mupdf.outputs.cache-primary-key }}
       - name: Build the Flatpak
-        run: ./scripts/build_flatpak.sh
+        run: |
+          ./scripts/build_flatpak.sh
+          cp "$HOME/.cache/pagiseal-build/flatpak/PagiSeal.flatpak" "$HOME/PagiSeal.flatpak"
       - name: Install and start it
+        if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}
         run: |
           flatpak install --user -y --noninteractive "$HOME/.cache/pagiseal-build/flatpak/PagiSeal.flatpak"
           flatpak run --command=sh io.github.toshiyaaa.PagiSeal -c 'ls -l /app/share/pagiseal/fonts /app/share/pagiseal/manual; ldd /app/bin/pagiseal | grep "not found" && exit 1 || true'
@@ -50,16 +55,15 @@ jobs:
           code=0
           timeout 15 flatpak run --env=QT_QPA_PLATFORM=offscreen io.github.toshiyaaa.PagiSeal || code=$?
           test "$code" = 124
-          cp "$HOME/.cache/pagiseal-build/flatpak/PagiSeal.flatpak" "$HOME/PagiSeal.flatpak"
       - uses: actions/upload-artifact@v4
         with:
           name: PagiSeal-flatpak
           path: ~/PagiSeal.flatpak
           if-no-files-found: error
-      - if: always()
+      - if: ${{ always() && !contains(github.event.head_commit.message, '[skip tests]') }}
         run: cp "$HOME"/.cache/pagiseal-build/kde-6.11/build/Testing/Temporary/LastTest.log "$HOME/shots/" || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[skip tests]') }}
         with:
           name: screens
           path: |

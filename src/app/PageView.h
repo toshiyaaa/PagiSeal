@@ -42,6 +42,7 @@ public:
     QSizeF pageSize(int page) const;
     // 文字の入力中なら、書き込みを確定する
     void finishInput();
+    void leaveWindow(); // 別のウィンドウに移す前に呼ぶ
 
     int currentPage() const { return m_page; }
     int pageCount() const { return m_info ? int(m_info->sizes.size()) : 0; }

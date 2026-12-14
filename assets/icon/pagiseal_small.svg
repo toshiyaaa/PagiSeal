@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>PagiSeal (small)</title>
   <rect width="512" height="512" rx="64" fill="#0E7268"/>
-  <path d="M80 32H272L376 136V464A16 16 0 0 1 360 480H80A16 16 0 0 1 64 464V48A16 16 0 0 1 80 32Z" fill="#FFFFFF"/>
-  <path d="M272 32L376 136H272Z" fill="#A9D3CE"/>
-  <circle cx="336" cy="336" r="176" fill="#0E7268"/>
-  <circle cx="336" cy="336" r="136" fill="#FFFFFF" stroke="#D2301F" stroke-width="32"/>
-  <path d="M208 288H464M208 384H464" stroke="#D2301F" stroke-width="32"/>
+  <path d="M48 32H352L448 128V464A16 16 0 0 1 432 480H48A16 16 0 0 1 32 464V48A16 16 0 0 1 48 32Z" fill="#FFFFFF"/>
+  <path d="M352 32L448 128H352Z" fill="#A9D3CE"/>
+  <g transform="translate(82 144) scale(1.2 1.28)" fill="none" stroke="#0E7268" stroke-width="36" stroke-linejoin="miter"><path d="M0 100V0H32A28 28 0 0 1 32 56H0"/><path d="M100 0H122A50 50 0 0 1 122 100H100Z"/><path d="M270 0H214V100M214 50H260"/></g>
+  <circle cx="384" cy="400" r="112" fill="#0E7268"/>
+  <circle cx="384" cy="400" r="76" fill="#FFFFFF" stroke="#D2301F" stroke-width="32"/>
+  <path d="M312 400H456" stroke="#D2301F" stroke-width="32"/>
 </svg>

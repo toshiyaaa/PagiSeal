@@ -49,6 +49,7 @@ QAction* PageActions::add(const QString& text, const QString& shortText, const Q
 {
     auto* action = new QAction(text, this);
     action->setIconText(shortText);
+    action->setObjectName("page-" + icon);
     m_icons.emplace_back(action, icon);
     connect(action, &QAction::triggered, this, [this, run] {
         if (DocumentTab* tab = m_current(); tab && tab->isOpen()) {
@@ -76,13 +77,13 @@ void PageActions::fill(QMenu* menu) const
     }
 }
 
-void PageActions::attach(DocumentTab* tab)
+void PageActions::attach(DocumentTab* tab, QObject* link)
 {
     ThumbnailPanel* list = tab->thumbnails();
-    connect(list, &ThumbnailPanel::pagesMoved, this, [this, tab](const std::vector<int>& pages, int before) { move(tab, pages, before); });
-    connect(list, &ThumbnailPanel::filesDropped, this, [this, tab](const QStringList& files, int before) { insert(tab, files, before, {}); });
-    connect(list, &ThumbnailPanel::deleteRequested, this, [this, tab] { remove(tab); });
-    connect(list, &ThumbnailPanel::menuRequested, this, [this](const QPoint& position) {
+    connect(list, &ThumbnailPanel::pagesMoved, link, [this, tab](const std::vector<int>& pages, int before) { move(tab, pages, before); });
+    connect(list, &ThumbnailPanel::filesDropped, link, [this, tab](const QStringList& files, int before) { insert(tab, files, before, {}); });
+    connect(list, &ThumbnailPanel::deleteRequested, link, [this, tab] { remove(tab); });
+    connect(list, &ThumbnailPanel::menuRequested, link, [this](const QPoint& position) {
         QMenu menu(m_window);
         fill(&menu);
         menu.exec(position);
