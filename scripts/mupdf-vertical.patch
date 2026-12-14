@@ -1,0 +1,20 @@
+--- a/source/pdf/pdf-op-filter.c
++++ b/source/pdf/pdf-op-filter.c
+@@ -757,11 +757,12 @@
+ 		}
+ 		else
+ 		{
+-			fz_rect font_bbox = fz_font_bbox(ctx, fontdesc->font);
+-			bbox.x0 = font_bbox.x0;
+-			bbox.x1 = font_bbox.x1;
+-			bbox.y0 = 0;
+-			bbox.y1 = fz_advance_glyph(ctx, fontdesc->font, p->tos.gid, 1);
++			/* PagiSeal */
++			pdf_vmtx v = pdf_lookup_vmtx(ctx, fontdesc, cid);
++			bbox.x0 = (v.x - 500) * 0.001f;
++			bbox.x1 = (v.x + 500) * 0.001f;
++			bbox.y0 = fz_min(v.y + v.w, v.y) * 0.001f;
++			bbox.y1 = fz_max(v.y + v.w, v.y) * 0.001f;
+ 		}
+ 
+ 		if (p->options->text_filter)

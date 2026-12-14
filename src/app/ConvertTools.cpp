@@ -217,6 +217,11 @@ void convertPdf(const ToolContext& tools)
 void officeToPdf(const ToolContext& tools)
 {
     const QString title = ConvertTools::tr("Word・Excel などを PDF にする");
+#ifndef Q_OS_WIN
+    showInfo(tools.window, title, ConvertTools::tr("この機能は、Windows 版でだけ使えます。"
+                                                   "\n\nお使いの文書ソフトで PDF として書き出したファイルは、そのまま開けます。"));
+    return;
+#endif
     if (!isInstalled(OfficeApp::Word) && !isInstalled(OfficeApp::Excel) && !isInstalled(OfficeApp::PowerPoint)) {
         lacksOffice(tools, title, {QStringLiteral("Microsoft Office（Word・Excel・PowerPoint）")});
         return;
@@ -271,6 +276,11 @@ void officeToPdf(const ToolContext& tools)
 void rewriteInOffice(const ToolContext& tools)
 {
     const QString title = ConvertTools::tr("Word に変換して大きく書き直す");
+#ifndef Q_OS_WIN
+    showInfo(tools.window, title, ConvertTools::tr("この機能は、Windows 版でだけ使えます。"
+                                                   "\n\nPDF を Word 文書にするときは、［ファイル］→［ほかの形式に変換…］を使ってください。"));
+    return;
+#endif
     if (lacksOffice(tools, title, missingOffice({"document.docx"})))
         return;
     ToolDialog dialog(tools.window, title, ConvertTools::tr("変換して開く"));

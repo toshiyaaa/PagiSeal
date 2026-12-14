@@ -9,5 +9,12 @@ TAR="$DEST/dl/mupdf-$VERSION-source.tar.gz"
 [ -f "$TAR" ] || curl -fL -o "$TAR" "https://mupdf.com/downloads/archive/mupdf-$VERSION-source.tar.gz"
 echo "$SHA256  $TAR" | sha256sum -c -
 [ -d "$DEST/src/mupdf-$VERSION-source" ] || tar -xzf "$TAR" -C "$DEST/src"
+# 縦書きの文字の枠を直す（Windows では scripts/windows/build.ps1 が同じ直しを入れる）
+FILTER="$DEST/src/mupdf-$VERSION-source/source/pdf/pdf-op-filter.c"
+if ! grep -q '/\* PagiSeal \*/' "$FILTER"; then
+  patch -p1 -d "$DEST/src/mupdf-$VERSION-source" < "$(dirname "$0")/mupdf-vertical.patch"
+  touch "$FILTER"
+fi
 make -C "$DEST/src/mupdf-$VERSION-source" -j"$(nproc)" build=release \
   tesseract=yes HAVE_X11=no HAVE_GLUT=no HAVE_CURL=no USE_SYSTEM_LIBS=no XCFLAGS=-fPIC libs
+touch "$DEST/src/mupdf-$VERSION-source/pagiseal-built"

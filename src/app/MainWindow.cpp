@@ -472,7 +472,13 @@ void MainWindow::buildMenus()
 
     QMenu* theme = viewMenu->addMenu(tr("画面の色（明るい・暗い）"));
     auto* modes = new QActionGroup(this);
-    const std::pair<QString, theme::Mode> modeNames[] = {{tr("Windows に合わせる"), theme::Mode::System},
+    const std::pair<QString, theme::Mode> modeNames[] = {{
+#ifdef Q_OS_WIN
+        tr("Windows に合わせる"),
+#else
+        tr("パソコンの設定に合わせる"),
+#endif
+        theme::Mode::System},
                                                          {tr("明るい"), theme::Mode::Light},
                                                          {tr("暗い"), theme::Mode::Dark}};
     for (const auto& [text, mode] : modeNames) {

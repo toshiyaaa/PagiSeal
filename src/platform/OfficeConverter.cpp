@@ -36,6 +36,8 @@ class OfficeConverter {
 
 [[noreturn]] void fail(const QString& message) { throw std::runtime_error(message.toStdString()); }
 
+#ifdef Q_OS_WIN
+
 bool isPlainText(const QString& path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
@@ -56,8 +58,6 @@ void markUtf8(const QString& path)
     file.seek(0);
     file.write("\xEF\xBB\xBF" + data);
 }
-
-#ifdef Q_OS_WIN
 
 const wchar_t* programId(OfficeApp app)
 {

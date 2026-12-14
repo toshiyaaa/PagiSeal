@@ -1,0 +1,66 @@
+# Linux 版をビルドしてテストし、Flatpak を作る
+name: Flatpak
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flatpak and the KDE SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.kde.Sdk//6.11 org.kde.Platform//6.11
+      - name: Reuse the built MuPDF
+        id: mupdf
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/pagiseal-build/kde-6.11/src
+            ~/.cache/pagiseal-build/kde-6.11/fonts
+          key: mupdf-${{ hashFiles('scripts/fetch_mupdf.sh', 'scripts/mupdf-vertical.patch', 'scripts/fetch_fonts.sh') }}
+      - name: Build and test
+        run: |
+          mkdir -p "$HOME/shots"
+          PAGISEAL_SHOTS="$HOME/shots" ./scripts/build.sh
+      - name: Keep the built MuPDF
+        if: always() && steps.mupdf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/pagiseal-build/kde-6.11/src
+            ~/.cache/pagiseal-build/kde-6.11/fonts
+          key: ${{ steps.mupdf.outputs.cache-primary-key }}
+      - name: Build the Flatpak
+        run: ./scripts/build_flatpak.sh
+      - name: Install and start it
+        run: |
+          flatpak install --user -y --noninteractive "$HOME/.cache/pagiseal-build/flatpak/PagiSeal.flatpak"
+          flatpak run --command=sh io.github.toshiyaaa.PagiSeal -c 'ls -l /app/share/pagiseal/fonts /app/share/pagiseal/manual; ldd /app/bin/pagiseal | grep "not found" && exit 1 || true'
+          # 日本語版の Excel の CSV（Shift_JIS）を読むための変換が、実行環境にもあること
+          flatpak run --command=sh io.github.toshiyaaa.PagiSeal -c 'printf "\373\374" | iconv -f CP932 -t UTF-8'
+          code=0
+          timeout 15 flatpak run --env=QT_QPA_PLATFORM=offscreen io.github.toshiyaaa.PagiSeal || code=$?
+          test "$code" = 124
+          cp "$HOME/.cache/pagiseal-build/flatpak/PagiSeal.flatpak" "$HOME/PagiSeal.flatpak"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PagiSeal-flatpak
+          path: ~/PagiSeal.flatpak
+          if-no-files-found: error
+      - if: always()
+        run: cp "$HOME"/.cache/pagiseal-build/kde-6.11/build/Testing/Temporary/LastTest.log "$HOME/shots/" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            ~/shots

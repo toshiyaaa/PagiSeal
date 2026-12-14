@@ -13,6 +13,8 @@ flatpak install --user flathub org.kde.Sdk//6.11
 ./scripts/build_flatpak.sh                Flatpak を作る
 ```
 
+- GitHub に送ると、`.github/workflows/flatpak.yml` が同じ手順でビルドとテストを行い、`PagiSeal.flatpak` を作る
+- PC の書体を使えない環境でも選べるように、OFL の日本語の書体を入れる（`scripts/fetch_fonts.sh`。一覧は `THIRD_PARTY.md`）
 - ビルド先は `~/.cache/pagiseal-build/`。中核部分だけを試すコマンドは、その中の `kde-6.11/build/pagiseal-cli`
 - `PAGISEAL_SHOTS=フォルダ ./scripts/build.sh` で、画面の画像をそのフォルダに保存する。フォルダに `sample.pdf` を置くとライト・ダークの画像を、`big.pdf` を置くと速さの測定結果も出す
 - 実際の書類での確認には `samples-local/` を使う（公開するソースに含めない）

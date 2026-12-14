@@ -14,7 +14,17 @@ PagiSeal は AGPL-3.0-or-later（`LICENSE`）で公開する。
 | BIZ UDゴシック（Regular・Bold） | Google Fonts 版 | OFL-1.1（`resources/fonts/BIZUDGothic-OFL.txt`） | https://github.com/googlefonts/morisawa-biz-ud-gothic |
 | BIZ UD明朝（Regular・Bold） | Google Fonts 版 | OFL-1.1（`resources/fonts/BIZUDMincho-OFL.txt`） | https://github.com/googlefonts/morisawa-biz-ud-mincho |
 
-MuPDF には FreeType、HarfBuzz、libjpeg、OpenJPEG、jbig2dec、Little CMS、zlib なども含まれる。それぞれのライセンス文は `resources/licenses/mupdf-third-party.txt` にまとめ、アプリに入れている。MuPDF を更新したら作り直す。Windows 版では、縦書きの文字の枠の計算を直している（変更の内容は `scripts/windows/build.ps1`）。
+次の書体は、Linux 版（Flatpak）だけに入れる。ビルドのときに `scripts/fetch_fonts.sh` が取得する。ライセンス文は、アプリの中の `share/pagiseal/fonts` に書体と一緒に入れている。
+
+| 書体 | ライセンス | 入手先 |
+|---|---|---|
+| BIZ UDPゴシック・BIZ UDP明朝（Regular・Bold） | OFL-1.1 | https://github.com/googlefonts/morisawa-biz-ud-gothic 、https://github.com/googlefonts/morisawa-biz-ud-mincho |
+| Noto Sans JP・Noto Serif JP | OFL-1.1 | https://github.com/notofonts/noto-cjk |
+| Zen Maru Gothic（Regular・Bold） | OFL-1.1 | https://github.com/googlefonts/zen-marugothic |
+| Klee One（Regular・SemiBold） | OFL-1.1 | https://github.com/fontworks-fonts/Klee |
+| Yuji Syuku | OFL-1.1 | https://github.com/Kinutafontfactory/Yuji |
+
+MuPDF には FreeType、HarfBuzz、libjpeg、OpenJPEG、jbig2dec、Little CMS、zlib なども含まれる。それぞれのライセンス文は `resources/licenses/mupdf-third-party.txt` にまとめ、アプリに入れている。MuPDF を更新したら作り直す。縦書きの文字の枠の計算を直している（変更の内容は `scripts/mupdf-vertical.patch`）。
 
 Qt と、Qt に含まれる部品のライセンス文は `resources/licenses/qt`、OpenSSL のライセンス文は `resources/licenses/openssl.txt` にあり、Windows 版のフォルダの `licenses` に入れている。
 

@@ -13,7 +13,7 @@ th { background: #e7eff0; print-color-adjust: exact; -webkit-print-color-adjust:
 .note, .warn { border-radius: 9px; padding: 9px 15px; margin: 12px 0; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .note { background: #e6f3f1; border: 1px solid #8fc6bd; } .warn { background: #fdf0e3; border: 1px solid #e0a868; }
 figure { margin: 12px 0; break-inside: avoid; } figure img { width: 100%; border-radius: 7px; border: 1px solid #b9c6c4; display: block; } figcaption { font-size: 10.5pt; color: #4a5856; margin-top: 3px; }
-figure.mid img { width: 66%; } figure.small img { width: 50%; } figure.most img { width: 78%; } figure.less img { width: 42%; } figure.band img { aspect-ratio: 2.7; object-fit: cover; object-position: 50% 50%; }
+figure.mid img { width: 66%; } figure.small img { width: 50%; } figure.most img { width: 78%; } figure.less img { width: 42%; } figure.band img { width: 66%; aspect-ratio: 2.7; object-fit: cover; object-position: 50% 50%; }
 a { color: #0c5f55; }
 .toc { columns: 2; column-gap: 34px; padding-left: 1.9em; } .toc a { color: inherit; text-decoration: none; } .toc li { margin: 4px 0; break-inside: avoid; }
 b.k { font-weight: 700; color: #0c5f55; white-space: nowrap; }

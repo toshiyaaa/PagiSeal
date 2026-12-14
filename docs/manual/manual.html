@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>PagiSeal 使い方ガイド</title><link rel="stylesheet" href="manual.css"></head><body>
-<div class="cover"><img src="../../assets/icon/pagiseal.svg" alt=""><div><h1>PagiSeal</h1><p>使い方ガイド</p><p>バージョン 0.0.1</p></div></div>
+<div class="cover"><img src="../../assets/icon/pagiseal.svg" alt=""><div><h1>PagiSeal</h1><p>使い方ガイド</p><p>バージョン 0.0.2</p></div></div>
 
 <p style="margin-top:22px">PagiSeal（ページシール）は、PDF を見る、書き込む、印鑑を押す、直す、まとめる、守る、という作業を 1 つでできるアプリです。書類の内容を外に送ることはなく、すべてお使いのパソコンの中で処理します。</p>
 <div class="note"><b>このガイドの書き方</b>　<b class="k">［ ］</b>で囲んだ言葉は、画面のボタンやメニューの名前です。<kbd>Ctrl</kbd>＋<kbd>S</kbd> は、<kbd>Ctrl</kbd> キーを押したまま <kbd>S</kbd> を押すことを表します。</div>
@@ -10,9 +10,10 @@
 
 <h2 id="s1">1. まず、ここから</h2>
 <h3>必要なもの</h3>
-<p>Windows 11（64 ビット）のパソコンで使えます。Word・Excel・PowerPoint の文書を PDF にするときだけ、Microsoft Office が要ります。</p>
+<p>Windows 11（64 ビット）か、Flatpak の使える Linux（64 ビット）のパソコンで使えます。このガイドは Windows の画面で説明しています。Word・Excel・PowerPoint の文書を PDF にするときだけ、Microsoft Office が要ります。</p>
 <h3>アプリを入れる</h3>
 <ol><li><b class="k">PagiSeal-（版）-Setup.exe</b> をダブルクリックします。「このアプリがデバイスに変更を加えることを許可しますか」と出たら、発行元が <b>Fukuoka Shimin Hall Service, Inc.</b> であることを確かめて［はい］を押します。</li><li>画面の案内に沿って進めます。</li><li>デスクトップか、スタートメニューの <b class="k">PagiSeal</b> で起動します。</li></ol>
+<p>Linux では、<b class="k">PagiSeal-（版）.flatpak</b> をソフトウェアのアプリで開くか、端末で <code>flatpak install --user ファイル名</code> を実行します。</p>
 <h3>PDF を開く</h3>
 <figure class="band"><img src="images/start.png" alt="起動したときの画面"><figcaption>起動したときの画面。下の枠に、最近使ったファイルが並びます</figcaption></figure>
 <ul><li>まん中の <b class="k">［PDF を開く］</b> を押して、ファイルを選びます。</li><li>この画面に PDF のファイルをマウスで引いてきて、放しても開けます。</li><li>前に使った書類は、<b class="k">［最近使ったファイル］</b> の一覧を押すだけで、前に見ていたページから開きます。</li><li>エクスプローラーで PDF を右クリックし、［プログラムから開く］で PagiSeal を選ぶこともできます。</li></ul>
@@ -150,7 +151,7 @@
 <figure class="small"><img src="images/dialog-convert.png" alt="ほかの形式に変換する画面"></figure>
 <p>［ファイル］メニューの <b class="k">［ほかの形式に変換…］</b> を選び、形式を決めます。Word 文書、Excel ブック、PowerPoint、表だけの CSV、文字だけのテキスト、画像（PNG・JPEG・TIFF）にできます。PDF には段落や表の情報がないことが多いので、元の文書と同じにはならないことがあります。</p>
 <h3>Word・Excel・PowerPoint を PDF にする</h3>
-<p>［ファイル］メニューの <b class="k">［Word・Excel などを PDF にする…］</b> で、文書を選びます。お使いのパソコンに Microsoft Office が入っている必要があります。</p>
+<p>［ファイル］メニューの <b class="k">［Word・Excel などを PDF にする…］</b> で、文書を選びます。Windows 版だけの機能で、お使いのパソコンに Microsoft Office が入っている必要があります。</p>
 <h3>コピーした画像を PDF にする</h3>
 <p>画像をコピーしてから、［ファイル］メニューの <b class="k">［コピーした画像から PDF を作る…］</b> を選びます。</p>
 

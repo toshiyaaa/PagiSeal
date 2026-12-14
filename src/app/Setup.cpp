@@ -49,13 +49,15 @@ void setupApplication()
 static void loadFonts()
 {
     const bool needed = QFontDatabase::families(QFontDatabase::Japanese).isEmpty();
-    for (const char* name : {"BIZUDGothic-Regular.ttf", "BIZUDGothic-Bold.ttf", "BIZUDMincho-Regular.ttf", "BIZUDMincho-Bold.ttf"})
-        QFontDatabase::addApplicationFont(QString::fromStdU16String((fontFolder() / name).u16string()));
+    const QDir folder(QString::fromStdU16String(fontFolder().u16string()));
+    for (const QString& name : folder.entryList({"*.ttf"}, QDir::Files, QDir::Name))
+        QFontDatabase::addApplicationFont(folder.filePath(name));
     if (needed) {
-        QApplication::setFont(QFont(QStringLiteral("BIZ UDGothic"), QApplication::font().pointSize()));
+        const QString proportional = QStringLiteral("BIZ UDPGothic");
+        QApplication::setFont(QFont(QFontDatabase::hasFamily(proportional) ? proportional : QStringLiteral("BIZ UDGothic"), QApplication::font().pointSize()));
         return;
     }
-    // 画面の文字は、Windows に入っているもののうち、太さがあって読みやすいものを使う
+    // 画面の文字は、入っているもののうち、太さがあって読みやすいものを使う
     const QStringList installed = QFontDatabase::families();
     for (const QString& family : {QStringLiteral("BIZ UDPGothic"), QStringLiteral("BIZ UDPゴシック"), QStringLiteral("Meiryo"), QStringLiteral("メイリオ")})
         if (installed.contains(family)) {
@@ -66,7 +68,8 @@ static void loadFonts()
 
 QString guideFile()
 {
-    for (const QString& file : {QApplication::applicationDirPath() + QStringLiteral("/manual/使い方ガイド.pdf"), QStringLiteral(PAGISEAL_GUIDE_SOURCE)})
+    for (const QString& file : {QApplication::applicationDirPath() + QStringLiteral("/manual/使い方ガイド.pdf"),
+                                QApplication::applicationDirPath() + QStringLiteral("/../share/pagiseal/manual/使い方ガイド.pdf"), QStringLiteral(PAGISEAL_GUIDE_SOURCE)})
         if (QFileInfo(file).isFile())
             return QFileInfo(file).absoluteFilePath();
     return {};

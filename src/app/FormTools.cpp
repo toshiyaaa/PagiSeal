@@ -30,7 +30,11 @@
 
 #include <set>
 
+#ifdef Q_OS_WIN
 #include <windows.h>
+#else
+#include <iconv.h>
+#endif
 
 namespace pagiseal::app {
 
@@ -369,12 +373,29 @@ std::vector<QStringList> fromCsv(const QByteArray& data)
     QStringDecoder utf8(QStringDecoder::Utf8);
     QString text = utf8(data);
     if (utf8.hasError()) {
-        // Windows の Qt は Shift_JIS を扱えない。日本語版の Excel が書き出す CSV を読めるよう、OS の機能で変換する（932 は Windows の Shift_JIS）
+        // Qt は Shift_JIS を扱えないことがある。日本語版の Excel が書き出す CSV を読めるよう、OS の機能で変換する（932 は Windows の Shift_JIS）
+        const std::string unreadable = FormTools::tr("この CSV の文字コードを読めません。UTF-8 で保存し直してください").toStdString();
+#ifdef Q_OS_WIN
         const int length = MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, data.constData(), int(data.size()), nullptr, 0);
         if (length <= 0)
-            throw std::runtime_error(FormTools::tr("この CSV の文字コードを読めません。UTF-8 で保存し直してください").toStdString());
+            throw std::runtime_error(unreadable);
         text.resize(length);
         MultiByteToWideChar(932, MB_ERR_INVALID_CHARS, data.constData(), int(data.size()), reinterpret_cast<wchar_t*>(text.data()), length);
+#else
+        const iconv_t converter = iconv_open("UTF-16LE", "CP932");
+        if (converter == iconv_t(-1))
+            throw std::runtime_error(unreadable);
+        text.resize(data.size()); // 1 バイトが 2 文字以上になることはない
+        char* from = const_cast<char*>(data.constData());
+        char* to = reinterpret_cast<char*>(text.data());
+        size_t fromLeft = size_t(data.size());
+        size_t toLeft = size_t(text.size()) * sizeof(QChar);
+        const bool converted = iconv(converter, &from, &fromLeft, &to, &toLeft) != size_t(-1);
+        iconv_close(converter);
+        if (!converted)
+            throw std::runtime_error(unreadable);
+        text.chop(qsizetype(toLeft / sizeof(QChar)));
+#endif
     }
     if (text.startsWith(QChar(0xFEFF)))
         text.remove(0, 1);

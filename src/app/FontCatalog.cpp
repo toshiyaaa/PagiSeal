@@ -169,6 +169,9 @@ std::vector<FontFamily> scan()
     folders += QStandardPaths::standardLocations(QStandardPaths::FontsLocation);
 #ifdef Q_OS_WIN
     folders << qEnvironmentVariable("SystemRoot", "C:/Windows") + "/Fonts" << qEnvironmentVariable("LOCALAPPDATA") + "/Microsoft/Windows/Fonts";
+#else
+    // Flatpak の中では、PC に入っている書体が /run/host に見える
+    folders << "/run/host/fonts" << "/run/host/local-fonts" << "/run/host/user-fonts" << "/usr/local/share/fonts" << "/usr/share/fonts";
 #endif
     folders.removeDuplicates();
     QStringList seen;
@@ -184,7 +187,7 @@ std::vector<FontFamily> scan()
                 readFile(path, families);
             }
     }
-    const QStringList order{"游ゴシック", "游明朝", "メイリオ", "BIZ UDゴシック", "BIZ UD明朝", "MS ゴシック", "MS 明朝", "MS Pゴシック", "MS P明朝", "Noto Sans JP", "Noto Serif JP"};
+    const QStringList order{"游ゴシック", "游明朝", "メイリオ", "BIZ UDゴシック", "BIZ UD明朝", "MS ゴシック", "MS 明朝", "MS Pゴシック", "MS P明朝", "BIZ UDPゴシック", "BIZ UDP明朝", "Noto Sans JP", "Noto Serif JP"};
     const auto rank = [&](const FontFamily& f) {
         const int at = int(order.indexOf(f.name));
         return f.japanese ? (at >= 0 ? at : f.name.contains("UI") ? 101 : 100) : 200;
