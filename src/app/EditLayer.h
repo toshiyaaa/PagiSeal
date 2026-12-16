@@ -122,6 +122,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void makeRoom();
     void fillContentMenu(QMenu& menu, int page, QPointF at);
     enum class Drag { None, Area, Move, Resize };
     enum class Kind { None, Line, Image, Field };

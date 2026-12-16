@@ -74,6 +74,7 @@ PageView::PageView(QWidget* parent) : QAbstractScrollArea(parent)
     m_marks = new MarkLayer(this);
     connect(m_marks, &MarkLayer::changed, viewport(), qOverload<>(&QWidget::update));
     connect(m_marks, &MarkLayer::textRequested, this, &PageView::startInput);
+    m_marks->setPageSizes([this](int page) { return pageSize(page); });
     m_inputFont = new QFontComboBox;
     m_inputFont->setWritingSystem(QFontDatabase::Japanese);
     m_inputFont->setEditable(false);
@@ -790,15 +791,10 @@ void PageView::startInput(int page, const stamp::MarkSpec& spec, int id)
     Input input{editor, page, id, spec, spec.center};
     const bool note = spec.type == pdf::MarkType::Note;
     if (id != 0 && !note) {
-        const bool down = spec.style.vertical;
-        QTransform turn;
-        turn.rotate(spec.angle);
-        input.corner += turn.map(QPointF((down ? 1 : -1) * spec.size.width() / 2, -spec.size.height() / 2));
+        input.corner = spec.textCorner();
         // 折り返してある文字は、同じ長さで折り返しながら直す
-        const QSizeF natural = stamp::drawText(spec.text, spec.style, 0).size;
-        const double length = down ? spec.size.height() : spec.size.width();
-        if (std::abs(length - (down ? natural.height() : natural.width())) > 0.5)
-            input.wrap = length;
+        if (spec.wraps())
+            input.wrap = spec.textLength();
     }
     m_input = input;
     editor->setPlaceholderText(note ? tr("コメントを入力") : tr("文字を入力"));
@@ -810,6 +806,7 @@ void PageView::startInput(int page, const stamp::MarkSpec& spec, int id)
     m_format->setParts({.move = !note, .color = !note});
     showInputStyle();
     connect(editor, &QPlainTextEdit::textChanged, this, &PageView::placeInput);
+    connect(editor, &InputEdit::composed, this, &PageView::placeInput);
     placeInput();
     editor->show();
     editor->setFocus();
@@ -876,19 +873,6 @@ void PageView::focusMoved(QWidget* now)
     }, Qt::QueuedConnection);
 }
 
-// 紙の端までの長さ。横書きは右端、縦書きは下端
-static double roomFor(const stamp::MarkSpec& spec, QPointF corner, const pdf::PageSize& page)
-{
-    const bool down = spec.style.vertical;
-    switch (int(std::lround(spec.angle)) % 360) {
-    case 0: return down ? page.height - corner.y() : page.width - corner.x();
-    case 90: return down ? corner.x() : page.height - corner.y();
-    case 180: return down ? corner.y() : corner.x();
-    case 270: return down ? page.width - corner.x() : corner.y();
-    default: return 0;
-    }
-}
-
 void PageView::placeInput()
 {
     if (!m_input)
@@ -904,7 +888,13 @@ void PageView::placeInput()
     font.setHintingPreference(QFont::PreferNoHinting);
     editor->setFont(font);
     editor->setVerticalScrollBarPolicy(note && !down ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
-    const double wrap = m_input->wrap > 0 ? m_input->wrap : roomFor(spec, m_input->corner, m_info->sizes[size_t(m_input->page)]);
+    const QSizeF sheet = pageSize(m_input->page);
+    if (editor->hasPasted() && !note && m_input->wrap <= 0) { // 貼り付けた文字の幅が、紙の端で縮まないようにする
+        stamp::MarkSpec now = spec;
+        now.text = editor->toPlainText();
+        m_input->corner = now.roomyCorner(m_input->corner, sheet);
+    }
+    const double wrap = m_input->wrap > 0 ? m_input->wrap : spec.textRoom(m_input->corner, sheet);
     const double frame = editor->frameWidth();
     const QSize view = viewport()->size();
     QSizeF box;
@@ -922,15 +912,14 @@ void PageView::placeInput()
         if (!note) {
             const QFontMetricsF metrics(font);
             double widest = font.pixelSize() * 6;
-            const QStringList lines = editor->toPlainText().split(u'\n');
+            const QString text = editor->shownText(); // 変換中の文字も、欄からはみ出さないようにする
+            const QStringList lines = text.split(u'\n');
             for (const QString& line : lines)
                 widest = std::max(widest, metrics.horizontalAdvance(line));
             const double limit = wrap > 40 ? wrap * k : 1e6;
             const double width = std::max({m_input->wrap * k, 60.0, std::min(widest + font.pixelSize() + 12, std::max(120.0, limit))});
-            double rows = 0;
-            for (const QString& line : lines)
-                rows += std::max(1.0, std::ceil((metrics.horizontalAdvance(line) + 1) / std::max(1.0, width - 12)));
-            box = {width, rows * metrics.lineSpacing() + 12};
+            const auto rows = stamp::breakText(text, font, font.pixelSize(), std::max(1.0, width - 12), false).size();
+            box = {width, double(rows) * metrics.lineSpacing() + 12};
         }
     }
     QPointF at = viewportPoint(m_input->page, m_input->corner);
@@ -959,11 +948,7 @@ void PageView::finishInput()
     input.editor->deleteLater();
     stamp::MarkSpec spec = input.spec;
     const bool note = spec.type == pdf::MarkType::Note;
-    const QPointF start = [&] { // 入力を始めたときの角
-        QTransform turn;
-        turn.rotate(spec.angle);
-        return note || input.id == 0 ? spec.center : spec.center + turn.map(QPointF((spec.style.vertical ? 1 : -1) * spec.size.width() / 2, -spec.size.height() / 2));
-    }();
+    const QPointF start = note || input.id == 0 ? spec.center : spec.textCorner(); // 入力を始めたときの角
     if (input.id != 0 && text == spec.text && !input.styled && QLineF(start, input.corner).length() < 0.01)
         return;
     if (text.trimmed().isEmpty() && (input.id == 0 || !note)) {
@@ -974,15 +959,9 @@ void PageView::finishInput()
     spec.text = text;
     if (!note) {
         // 入力したときに折り返したところで、書き込みも折り返す
-        const bool down = spec.style.vertical;
-        spec.size = {};
-        spec.size = spec.drawing().size;
-        const double length = input.wrap > 0 ? input.wrap : roomFor(spec, input.corner, m_info->sizes[size_t(input.page)]);
-        if (length > 40 && (input.wrap > 0 || (down ? spec.size.height() : spec.size.width()) > length))
-            spec.resize({length, length});
-        QTransform turn;
-        turn.rotate(spec.angle);
-        spec.center = input.corner + turn.map(QPointF((down ? -1 : 1) * spec.size.width() / 2, spec.size.height() / 2));
+        const QSizeF sheet = pageSize(input.page);
+        const bool tight = input.wrap <= 0 && spec.textRoom(input.corner, sheet) <= 40; // 折り返せないほど端に近い
+        spec.placeText(tight ? spec.roomyCorner(input.corner, sheet) : input.corner, sheet, input.wrap);
     }
     if (input.id != 0)
         m_marks->replace(input.page, input.id, spec);

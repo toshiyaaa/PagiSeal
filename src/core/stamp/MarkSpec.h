@@ -54,6 +54,16 @@ struct MarkSpec {
 
     void moveTo(QPointF newCenter);
     void resize(QSizeF newSize); // 印鑑と図形は拡大・縮小、文字は折り返しの幅が変わる
+    // 文字の書き込みの、文字だけの大きさ（吹き出しの線は含まない）。length で折り返し、0 なら折り返さない
+    QSizeF textSize(double length) const;
+    double textLength() const { return style.vertical ? size.height() : size.width(); } // 行（縦書きは列）の向きの長さ
+    bool wraps() const;         // 文字の長さより狭い（広い）枠に、幅を決めてある
+    QPointF textCorner() const; // 書き始めの角。横書きは左上、縦書きは右上（ページの座標）
+    double textRoom(QPointF corner, QSizeF sheet) const; // 角から紙の端までの長さ
+    // 折り返さなくても紙に収まるように、書き始めの角をずらした場所
+    QPointF roomyCorner(QPointF corner, QSizeF sheet) const;
+    // 角の場所に文字を置き、大きさを決める。wrap が 0 なら、紙の端に届くときだけ折り返す
+    void placeText(QPointF corner, QSizeF sheet, double wrap);
     bool canResize() const;
     bool canRotate() const { return canResize() && !isCallout(); }
     bool keepsRatio() const { return type == pdf::MarkType::Stamp; }

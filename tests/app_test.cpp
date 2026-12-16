@@ -1765,6 +1765,142 @@ private slots:
         QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("重なって")));
     }
 
+    // 貼り付けた文字の幅を保つ
+    void pastingWidth()
+    {
+        QTemporaryDir folder;
+        const QString file = folder.filePath("doc.pdf");
+        QVERIFY(QFile::copy(sample("contract.pdf"), file));
+        MainWindow window(*m_context);
+        window.resize(1400, 1000);
+        window.show();
+        window.openFile(file);
+        waitComplete(window);
+        PageView* view = window.currentTab()->view();
+        view->setFit(Fit::None);
+        view->setZoom(1);
+        window.setMode(MainWindow::Mode::Mark);
+        waitComplete(window);
+        MarkLayer* marks = view->marks();
+        auto* bar = window.findChild<MarkBar*>();
+        const auto at = [&](double x, double y) { return view->viewportPoint(0, {x, y}).toPoint(); };
+        const auto typing = [&]() -> QPlainTextEdit* {
+            for (auto* e : view->viewport()->findChildren<QPlainTextEdit*>())
+                if (e->isVisible())
+                    return e;
+            return nullptr;
+        };
+        const QString lines = QStringLiteral("貼り付けた文字の一行目はこのくらいの長さ\n\n三行目");
+        const QString para = QString(QStringLiteral("とても長い段落の文字をそのまま貼り付けます。")).repeated(8);
+        const QSizeF sheet = view->pageSize(0);
+        const auto paste = [&](const QString& text) {
+            QApplication::clipboard()->setText(text);
+            QTest::keyClick(typing(), Qt::Key_V, Qt::ControlModifier);
+        };
+        const auto callout = [&](QPointF tip, QPointF to) {
+            bar->tools()[int(Tool::Callout)]->trigger();
+            QTest::mousePress(view->viewport(), Qt::LeftButton, {}, at(tip.x(), tip.y()));
+            QTest::mouseMove(view->viewport(), at((tip.x() + to.x()) / 2, (tip.y() + to.y()) / 2));
+            QTest::mouseMove(view->viewport(), at(to.x(), to.y()));
+            QTest::mouseRelease(view->viewport(), Qt::LeftButton, {}, at(to.x(), to.y()));
+        };
+        const auto boxOf = [](const stamp::MarkSpec& s) { return QRectF(s.center - QPointF(s.size.width(), s.size.height()) / 2, s.size); };
+        const auto done = [&]() -> stamp::MarkSpec {
+            QTest::keyClick(typing(), Qt::Key_Escape);
+            [&] { QTRY_VERIFY(marks->marksOn(0).size() == 1 && marks->selected() && marks->selected()->spec); }();
+            return marks->selected() ? *marks->selected()->spec : stamp::MarkSpec();
+        };
+        const auto erase = [&] {
+            view->setFocus();
+            QTest::keyClick(view, Qt::Key_Delete);
+            QTRY_VERIFY(marks->marksOn(0).empty());
+        };
+        // 貼り付けた文字の幅が、線の長さや紙の端までの長さに関係なく、そのまま残る
+        for (const double x : {200.0, 400.0, 570.0}) {
+            callout({150, 330}, {x, 290});
+            QVERIFY(typing());
+            paste(lines);
+            const stamp::MarkSpec spec = done();
+            const QSizeF natural = stamp::drawText(lines, spec.style, 0).size;
+            QVERIFY(std::abs(spec.size.width() - natural.width()) < 0.5 && std::abs(spec.size.height() - natural.height()) < 0.5);
+            QVERIFY(QRectF({0, 0}, sheet).contains(boxOf(spec)));
+            erase();
+        }
+        // 右端の近くを指していても、枠が線の先を隠さない
+        callout({500, 300}, {560, 290});
+        paste(lines);
+        stamp::MarkSpec spec = done();
+        QVERIFY(!spec.wraps() && !boxOf(spec).contains(spec.strokes[0][0]) && QRectF({0, 0}, sheet).contains(boxOf(spec)));
+        shoot(window, "paste-callout-edge");
+        erase();
+        // 紙より長い段落は折り返し、すべての行が枠に入る
+        callout({150, 330}, {570, 290});
+        paste(para);
+        spec = done();
+        QVERIFY(spec.size.width() > sheet.width() / 3 && boxOf(spec).right() < sheet.width() + 1);
+        QCOMPARE(spec.size, stamp::drawText(para, spec.style, spec.size.width()).size);
+        erase();
+        // 縦書き
+        callout({300, 200}, {400, 780});
+        typing()->clear();
+        for (auto* b : window.findChildren<TextFormatBar*>())
+            if (b->isVisible())
+                for (auto* w : b->writing()->findChildren<QToolButton*>())
+                    if (w->text() == QStringLiteral("縦書き"))
+                        QTest::mouseClick(w, Qt::LeftButton);
+        paste(lines);
+        spec = done();
+        QVERIFY(spec.style.vertical && !spec.wraps() && QRectF({0, 0}, sheet).contains(boxOf(spec)));
+        erase();
+        // 大きさを変えても、折り返していない枠は折り返さない。枠の端を引くと、その幅で折り返す
+        callout({100, 330}, {160, 290});
+        for (auto* b : window.findChildren<TextFormatBar*>())
+            if (b->isVisible())
+                for (auto* w : b->writing()->findChildren<QToolButton*>())
+                    if (w->text() == QStringLiteral("横書き"))
+                        QTest::mouseClick(w, Qt::LeftButton);
+        paste(lines);
+        spec = done();
+        stamp::MarkStyle larger = spec.style;
+        larger.fontSize = 16;
+        marks->setStyle(larger);
+        QTRY_COMPARE(marks->selected()->spec->style.fontSize, 16.0);
+        QVERIFY(!marks->selected()->spec->wraps());
+        marks->replaceText(0, marks->selected()->info.id, lines + QStringLiteral("に、一覧から長い文字を足したとき"));
+        QTRY_VERIFY(marks->selected()->spec->text.endsWith(QStringLiteral("とき")));
+        QVERIFY(!marks->selected()->spec->wraps());
+        spec = *marks->selected()->spec;
+        spec.resize({150, 10});
+        QVERIFY(std::abs(spec.size.width() - 150) < 0.5);
+        QCOMPARE(spec.size, stamp::drawText(spec.text, spec.style, 150).size);
+        erase();
+        // 変換中の文字に合わせて、欄が広がる
+        callout({100, 330}, {160, 290});
+        const int narrow = typing()->width();
+        QInputMethodEvent composing(QStringLiteral("へんかんちゅうのながいもじをうっているところ"), {});
+        QApplication::sendEvent(typing(), &composing);
+        QVERIFY(typing()->width() > narrow * 2);
+        QInputMethodEvent nothing;
+        QApplication::sendEvent(typing(), &nothing);
+        QTest::keyClick(typing(), Qt::Key_Escape);
+
+        // 本文に足す文字も、紙の外に出ない
+        EditLayer* edit = view->editing();
+        edit->startAddingText({similarFont(true, false), 12, Qt::black, QFont("BIZ UDMincho")});
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, at(500, 420));
+        QVERIFY(typing());
+        paste(para);
+        QCOMPARE(typing()->horizontalScrollBar()->maximum(), 0);
+        edit->finishInput();
+        std::vector<pdf::TextLine> added;
+        window.currentTab()->perform([&](pdf::Document& d) { added = pdf::listLines(d, 0); });
+        QVERIFY(std::ranges::count_if(added, [](const pdf::TextLine& l) { return l.area.y0 > 400; }) > 2);
+        for (const pdf::TextLine& l : added)
+            QVERIFY(l.area.x1 < sheet.width());
+        waitComplete(window);
+        shoot(window, "paste-body");
+    }
+
     // すべての機能が、メニューのどこかにある
     // 文字を入力している間は、どこでも書式の道具が出て、縦書き・横書き、大きさ、位置を変えられる
     void typingTools()

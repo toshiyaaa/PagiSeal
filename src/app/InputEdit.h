@@ -26,10 +26,16 @@ public:
     bool isVertical() const { return m_vertical.has_value(); }
     void placeCaret(const QPoint& at); // viewport の中の場所にカーソルを置く
     QSizeF verticalSize() const; // すべての文字が入る、欄の大きさ（枠の線を含む）
+    QString shownText() const;   // 変換中の文字を含む
+    bool hasPasted() const { return m_pasted; } // ほかからコピーした文字を貼り付けた
 
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
+signals:
+    void composed(); // 変換中の文字が変わった
+
 protected:
+    void insertFromMimeData(const QMimeData* source) override;
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -40,7 +46,6 @@ protected:
     void focusInEvent(QFocusEvent* event) override;
 
 private:
-    QString shownText() const; // 変換中の文字を含む
     stamp::VerticalLayout arrange() const;
     QRectF cellRect(int column, int row) const;
     std::pair<int, int> caretCell(const stamp::VerticalLayout& layout, int index) const;
@@ -52,6 +57,7 @@ private:
     std::optional<Vertical> m_vertical;
     QString m_composing;       // 変換中の文字
     int m_composingCursor = 0; // その中のカーソル
+    bool m_pasted = false;
     bool m_caretShown = true;
     QTimer m_blink;
 };

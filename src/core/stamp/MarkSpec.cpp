@@ -191,12 +191,13 @@ QStringList breakText(const QString& text, const QFont& given, double size, doub
         option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
         layout.setTextOption(option);
         layout.beginLayout();
+        const qsizetype before = lines.size();
         for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {
             line.setLineWidth(length * kEm / size);
             lines << paragraph.mid(line.textStart(), line.textLength());
         }
         layout.endLayout();
-        if (paragraph.isEmpty())
+        if (lines.size() == before) // 空の行も 1 行と数える
             lines << QString();
     }
     return lines;
@@ -359,11 +360,75 @@ void MarkSpec::resize(QSizeF to)
     if (type == MarkType::Text) {
         // 左上（縦書きは右上）を動かさずに、折り返しの幅だけを変える
         const double length = style.vertical ? to.height() : to.width();
-        size = style.vertical ? QSizeF(0, length) : QSizeF(length, 0);
-        size = drawing().size;
+        size = textSize(length); // drawing() は、吹き出しでは線まで含む大きさになる
         return;
     }
     size = {std::max(4.0, to.width()), std::max(4.0, to.height())};
+}
+
+QSizeF MarkSpec::textSize(double length) const { return drawText(text, style, length).size; }
+
+bool MarkSpec::wraps() const
+{
+    const QSizeF natural = textSize(0);
+    return !size.isEmpty() && std::abs(textLength() - (style.vertical ? natural.height() : natural.width())) > 0.5;
+}
+
+static QPointF turned(double x, double y, double angle)
+{
+    QTransform t;
+    t.rotate(angle);
+    return t.map(QPointF(x, y));
+}
+
+QPointF MarkSpec::textCorner() const { return center + turned((style.vertical ? 1 : -1) * size.width() / 2, -size.height() / 2, angle); }
+
+double MarkSpec::textRoom(QPointF corner, QSizeF sheet) const
+{
+    const bool down = style.vertical;
+    switch (int(std::lround(angle)) % 360) {
+    case 0: return down ? sheet.height() - corner.y() : sheet.width() - corner.x();
+    case 90: return down ? corner.x() : sheet.height() - corner.y();
+    case 180: return down ? corner.y() : corner.x();
+    case 270: return down ? sheet.width() - corner.x() : corner.y();
+    default: return 0;
+    }
+}
+
+QPointF MarkSpec::roomyCorner(QPointF corner, QSizeF sheet) const
+{
+    constexpr double kEdge = 20, kClear = 14; // 紙の端と、吹き出しの線の先から空ける長さ（pt）
+    if (std::lround(angle) % 360 != 0)
+        return corner;
+    const bool down = style.vertical;
+    const QSizeF natural = textSize(0);
+    const double need = down ? natural.height() : natural.width(), whole = (down ? sheet.height() : sheet.width()) - 2 * kEdge, room = textRoom(corner, sheet);
+    // 紙より長い文字は折り返すしかないので、紙の半分の長さがあればよい
+    const double wanted = need <= whole ? need : whole / 2;
+    if (room >= wanted)
+        return corner;
+    (down ? corner.ry() : corner.rx()) -= wanted + kEdge - room;
+    if (isCallout()) { // ずらした枠で、指している場所を隠さない
+        const QSizeF box = textSize(need <= whole ? 0 : wanted + kEdge);
+        const QRectF area(down ? corner - QPointF(box.width(), 0) : corner, box);
+        const QPointF tip = strokes[0][0];
+        if (area.adjusted(-kClear, -kClear, kClear, kClear).contains(tip)) {
+            if (down)
+                corner.setX(tip.x() - kClear - box.width() > 0 ? tip.x() - kClear : tip.x() + kClear + box.width());
+            else
+                corner.setY(tip.y() + kClear + box.height() < sheet.height() ? tip.y() + kClear : tip.y() - kClear - box.height());
+        }
+    }
+    return corner;
+}
+
+void MarkSpec::placeText(QPointF corner, QSizeF sheet, double wrap)
+{
+    size = textSize(0);
+    const double length = wrap > 0 ? wrap : textRoom(corner, sheet);
+    if (length > 40 && (wrap > 0 || textLength() > length))
+        size = textSize(length);
+    center = corner + turned((style.vertical ? -1 : 1) * size.width() / 2, size.height() / 2, angle);
 }
 
 Drawing MarkSpec::drawing() const

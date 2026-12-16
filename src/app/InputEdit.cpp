@@ -234,6 +234,13 @@ void InputEdit::inputMethodEvent(QInputMethodEvent* event)
             m_composingCursor = std::clamp(a.start, 0, int(m_composing.size()));
     QPlainTextEdit::inputMethodEvent(event);
     refresh();
+    emit composed();
+}
+
+void InputEdit::insertFromMimeData(const QMimeData* source)
+{
+    m_pasted = true; // 文字が変わった知らせより先に決めておく
+    QPlainTextEdit::insertFromMimeData(source);
 }
 
 void InputEdit::focusInEvent(QFocusEvent* event)

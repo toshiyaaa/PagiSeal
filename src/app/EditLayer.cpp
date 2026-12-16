@@ -242,13 +242,51 @@ void EditLayer::startInput(Input input, const QString& text)
         editor->moveCursor(QTextCursor::End);
 }
 
+constexpr double kSheetEdge = 20; // 紙の端から空ける長さ（pt）
+
 // 長さ room に入る文字数
 static int fits(double room, double size) { return std::max(1, int(room / std::max(1.0, size) + 1e-6)); }
+
+// 書き足す文字の、書き始めから紙の端の手前までの長さ（pt）。折り返せないほど端に近ければ 0
+static double roomFor(const ContentStyle& style, QPointF corner, QSizeF sheet)
+{
+    const double room = (style.vertical ? sheet.height() - corner.y() : sheet.width() - corner.x()) - kSheetEdge;
+    return room > style.size * 2 ? room : 0;
+}
+
+// 貼り付けた文字の幅が紙の端で縮まないように、書き始めの場所をずらす
+void EditLayer::makeRoom()
+{
+    const ContentStyle& style = m_input->style;
+    const QSizeF sheet = m_view->pageSize(m_input->page);
+    const QString text = m_input->editor->toPlainText();
+    double need = 0;
+    if (style.vertical) {
+        need = stamp::layoutVertical(text, 0, false).rows * style.size;
+    } else {
+        QFont font = style.screen;
+        font.setPixelSize(100);
+        font.setHintingPreference(QFont::PreferNoHinting);
+        for (const QString& line : text.split(u'\n'))
+            need = std::max(need, QFontMetricsF(font).horizontalAdvance(line) * style.size / 100 + 1);
+    }
+    const double whole = (style.vertical ? sheet.height() : sheet.width()) - 2 * kSheetEdge;
+    const double wanted = need <= whole ? need : whole / 2; // 紙より長い文字は、折り返す
+    const double lack = wanted - ((style.vertical ? sheet.height() - m_input->corner.y() : sheet.width() - m_input->corner.x()) - kSheetEdge);
+    if (lack <= 0)
+        return;
+    const QPointF by = style.vertical ? QPointF(0, -lack) : QPointF(-lack, 0);
+    m_input->corner += by;
+    m_input->area.translate(by);
+}
 
 void EditLayer::placeInput()
 {
     if (!m_input)
         return;
+    if (m_input->kind == Kind::None && m_input->editor->hasPasted())
+        makeRoom();
+    const double room = m_input->kind == Kind::None ? roomFor(m_input->style, m_input->corner, m_view->pageSize(m_input->page)) : 0;
     const QPointF a = m_view->viewportPoint(m_input->page, m_input->area.topLeft()), b = m_view->viewportPoint(m_input->page, m_input->area.bottomRight());
     QRectF box = QRectF(a, b).normalized();
     const double k = m_view->zoom() * 96.0 / 72.0;
@@ -267,6 +305,8 @@ void EditLayer::placeInput()
             perColumn = fits(box.height() - 2 * stamp::kTextPadding * k, size);
         else if (m_input->kind == Kind::Line && m_input->paragraph)
             perColumn = fits(m_input->wasVertical ? box.height() + size * 0.2 : (m_view->pageSize(m_input->page).height() - m_input->corner.y() - 20) * k, size);
+        else if (room > 0)
+            perColumn = fits(room * k, size);
         const double margin = field ? stamp::kTextPadding * k : 1;
         editor->setVertical(InputEdit::Vertical{size, m_input->pitch, margin, perColumn, field});
         const QSizeF need = editor->verticalSize().expandedTo({0, size * 4});
@@ -291,11 +331,17 @@ void EditLayer::placeInput()
             widest = std::max(widest, metrics.horizontalAdvance(line));
         if (!m_input->composing.isEmpty()) // 変換中の文字も、欄からはみ出さないようにする
             widest = std::max(widest, metrics.horizontalAdvance(editor->textCursor().block().text() + m_input->composing));
-        if (!m_input->multiline || m_input->kind == Kind::None)
+        const bool folded = room > 0 && widest > room * k; // 紙の端で折り返す
+        if (folded) {
+            editor->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+            box.setWidth(std::min(room * k + 8, std::max(80.0, double(view.width()) - 20)));
+        } else if (!m_input->multiline || m_input->kind == Kind::None)
             box.setWidth(std::clamp(widest + font.pixelSize() * 2, std::max(60.0, box.width()), std::max(80.0, double(view.width()) - 20)));
         else
             box.setWidth(std::max(60.0, box.width() + 10));
-        box.setHeight(std::max(box.height(), metrics.lineSpacing() * (m_input->kind == Kind::None ? editor->blockCount() : 1) + 8));
+        const qsizetype rows = folded ? stamp::breakText(editor->shownText(), font, font.pixelSize(), box.width() - 8, false).size()
+                             : m_input->kind == Kind::None ? editor->blockCount() : 1;
+        box.setHeight(std::max(box.height(), metrics.lineSpacing() * double(rows) + 8));
         if (m_input->kind == Kind::Line && m_input->paragraph)
             box.setHeight(std::max(box.height() * 1.15, editor->document()->size().height() * metrics.lineSpacing() + 10));
         box.adjust(-2, -2, 2, 2);
@@ -368,7 +414,10 @@ void EditLayer::finishInput()
         else
             commitLine(input, text);
     } else if (!text.trimmed().isEmpty()) {
-        m_worker->edit([page = input.page, pieces = piecesOf(input.style, input.corner, text.split(u'\n'), input.pitch), font = input.style.font](pdf::Document& d) {
+        // 紙の外に出る文字は、端で折り返す
+        const double room = roomFor(input.style, input.corner, m_view->pageSize(input.page));
+        const QStringList lines = room > 0 ? stamp::breakText(text, input.style.screen, input.style.size, room, input.style.vertical) : text.split(u'\n');
+        m_worker->edit([page = input.page, pieces = piecesOf(input.style, input.corner, lines, input.pitch), font = input.style.font](pdf::Document& d) {
             pdf::addText(d, {{page, pieces}}, font, false);
         });
     }

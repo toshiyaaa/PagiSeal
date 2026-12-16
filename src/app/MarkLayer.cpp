@@ -129,13 +129,15 @@ void MarkLayer::setStyle(const stamp::MarkStyle& style)
     if (spec.isSign() && spec.style.fontSize > 0)
         spec.size *= style.fontSize / spec.style.fontSize;
     const QPointF topLeft = spec.center - QPointF(spec.size.width(), spec.size.height()) / 2;
-    const bool turned = spec.style.vertical != style.vertical;
+    const bool text = spec.type == MarkType::Text, turned = spec.style.vertical != style.vertical;
+    const double wrap = text && spec.wraps() ? spec.textLength() : 0; // 幅を決めていない枠は、新しい文字の長さに合わせる
+    const QPointF corner = spec.textCorner();
     spec.style = style;
-    if (spec.type == MarkType::Text) {
-        if (turned)
-            spec.size = {};
-        spec.size = spec.drawing().size;
+    if (text && turned) {
+        spec.size = spec.textSize(0);
         spec.center = topLeft + QPointF(spec.size.width(), spec.size.height()) / 2;
+    } else if (text) {
+        spec.placeText(corner, m_pageSize(m_selected->page), wrap);
     }
     apply(m_selected->page, m_selected->info.id, spec);
 }
@@ -372,13 +374,12 @@ void MarkLayer::replaceText(int page, int id, const QString& text)
         if (m.id != id)
             continue;
         if (auto spec = MarkSpec::fromJson(QByteArray::fromStdString(m.data))) {
-            const QPointF topLeft = spec->center - QPointF(spec->size.width(), spec->size.height()) / 2;
+            const bool box = spec->type == MarkType::Text;
+            const double wrap = box && spec->wraps() ? spec->textLength() : 0;
+            const QPointF corner = spec->textCorner();
             spec->text = text;
-            if (spec->type == MarkType::Text) {
-                // 枠の幅は変えず、行数に合わせて高さを変える
-                spec->resize(spec->size);
-                spec->center = topLeft + QPointF(spec->size.width(), spec->size.height()) / 2;
-            }
+            if (box) // 幅を決めてある枠は、幅を変えない。決めていなければ、新しい文字の長さに合わせる
+                spec->placeText(wrap > 0 ? corner : spec->roomyCorner(corner, m_pageSize(page)), m_pageSize(page), wrap);
             apply(page, id, *spec);
             return;
         }

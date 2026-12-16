@@ -14,7 +14,18 @@
   <url type="homepage">@PAGISEAL_HOMEPAGE@</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@PROJECT_VERSION@" date="2026-12-14">
+    <release version="@PROJECT_VERSION@" date="2026-12-16">
+      <description>
+        <p>吹き出しや文字の枠が、貼り付けた文字の幅のまま入るように直しました。</p>
+        <ul>
+          <li>吹き出しの枠が小さく縮み、文字が切れる不具合を修正</li>
+          <li>紙の端の近くに貼り付けても、文字の幅を保つ</li>
+          <li>変換中の文字に合わせて、入力欄が広がる</li>
+          <li>本文に足す長い文字を、紙の端で折り返す</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.0.3" date="2026-12-14">
       <description>
         <ul>
           <li>ほかのファイルを開くと、同じ画面のタブで開くようにした。タブは別のウィンドウに移せる</li>

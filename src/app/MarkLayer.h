@@ -25,6 +25,7 @@ public:
 
     void setWorker(DocumentWorker* worker);
     void setAuthor(const QString& author) { m_author = author; }
+    void setPageSizes(std::function<QSizeF(int)> sizes) { m_pageSize = std::move(sizes); }
 
     Tool tool() const { return m_tool; }
     void setTool(Tool tool);
@@ -120,6 +121,7 @@ private:
     QHash<int, std::vector<pdf::MarkInfo>> m_marks;
     mutable QHash<std::pair<int, int>, std::optional<stamp::MarkSpec>> m_specs; // 読み取った内容の控え（ページ, id）
     QString m_author;
+    std::function<QSizeF(int)> m_pageSize; // ページの大きさ（pt）
     Tool m_tool = Tool::Select;
     stamp::MarkStyle m_style;
     std::optional<stamp::StampTemplate> m_stamp;
