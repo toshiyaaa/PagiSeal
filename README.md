@@ -4,7 +4,7 @@ PDF を見る、書き込む、印鑑を押す、直す、まとめる、守る�
 
 - ダウンロードと説明：https://apps.fhs.co.jp/pagiseal/
 - [使い方ガイド（PDF）](docs/manual/PagiSeal-Guide.pdf)
-- 対応：Windows 11（x64）、Linux（x86_64、Flatpak）。画面は日本語だけです
+- 対応：Windows 11（x64・ARM64）、Linux（x86_64、Flatpak）。画面は日本語だけです
 
 ![PagiSeal](docs/manual/images/marker.png)
 
@@ -44,6 +44,6 @@ PagiSeal © 2026 TOSHIYA INOUE。[GNU Affero General Public License version 3](L
 
 ## In English
 
-PagiSeal is a free, open-source PDF application for Windows 11 (x64) and Linux (x86_64, Flatpak). It views, annotates, stamps (Japanese-style seals), edits, organizes, converts, OCRs, redacts, encrypts and signs PDF files, with horizontal and vertical Japanese text input. Documents are processed on your PC and are never uploaded. The user interface and the guide are in Japanese only.
+PagiSeal is a free, open-source PDF application for Windows 11 (x64 and ARM64) and Linux (x86_64, Flatpak). It views, annotates, stamps (Japanese-style seals), edits, organizes, converts, OCRs, redacts, encrypts and signs PDF files, with horizontal and vertical Japanese text input. Documents are processed on your PC and are never uploaded. The user interface and the guide are in Japanese only.
 
 Download: https://apps.fhs.co.jp/pagiseal/ — License: AGPL-3.0-or-later.

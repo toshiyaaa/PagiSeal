@@ -222,15 +222,27 @@ struct Signer {
     }
 };
 
+// fz_throw のある関数に、後始末の要るオブジェクトを置かない。範囲を抜けたあとでも、MSVC の longjmp はもう一度後始末を
+// 行うことがある（ARM64 で二重に解放された）。createDigest に取り込まれないように、別の関数のままにする
+#ifdef _MSC_VER
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+int signContent(Signer* signer, const unsigned char* data, size_t length, unsigned char* digest, size_t size) noexcept
+{
+    try {
+        return signer->sign(Bytes(data, data + length), digest, size);
+    } catch (...) { // sign の外で起きるのは、メモリー不足だけ
+        return -1;
+    }
+}
+
 int createDigest(fz_context* c, pdf_pkcs7_signer* base, fz_stream* in, unsigned char* digest, size_t size)
 {
     auto* signer = reinterpret_cast<Signer*>(base);
     fz_buffer* all = fz_read_all(c, in, 1 << 20);
-    int n = -1;
-    {
-        const Bytes content(all->data, all->data + all->len);
-        n = signer->sign(content, digest, size);
-    }
+    const int n = signContent(signer, all->data, all->len, digest, size);
     fz_drop_buffer(c, all);
     if (n < 0)
         fz_throw(c, FZ_ERROR_LIBRARY, "%s", signer->error.c_str());

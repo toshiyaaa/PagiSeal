@@ -23,13 +23,19 @@ DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
+#ifdef Arm64
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+OutputBaseFilename=PagiSeal-{#AppVersion}-arm64-Setup
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename=PagiSeal-{#AppVersion}-Setup
+#endif
 MinVersion=10.0.22000
 PrivilegesRequired=admin
 LicenseFile={#StageDir}\licenses\LICENSE.txt
 OutputDir={#OutputDir}
-OutputBaseFilename=PagiSeal-{#AppVersion}-Setup
 SetupIconFile=..\assets\icon\pagiseal.ico
 SolidCompression=yes
 Compression=lzma2/ultra64

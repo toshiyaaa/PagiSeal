@@ -50,7 +50,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\windows\build.ps1 -Package
 pwsh .\scripts\windows\package.ps1
 ```
 
-- ビルド先は、ソースのフォルダのとなりの `pagiseal-build`（`-WorkDir` で変えられる）。Qt の場所は `-QtDir` で指定できる
+- ARM64 版は、ARM64 の Windows の上で `build.ps1`・`package.ps1` に `-Arch arm64` を付けて作る。Visual Studio の「MSVC ARM64/ARM64EC ビルド ツール」、Qt の「MSVC 2022 ARM64」、ARM64 版の OpenSSL（`winget install ShiningLight.OpenSSL.Dev --architecture arm64`）が要る。できるのは `PagiSeal-<版>-arm64-Setup.exe`
+- ビルド先は、ソースのフォルダのとなりの `pagiseal-build`、ARM64 版は `pagiseal-build-arm64`（`-WorkDir` で変えられる）。Qt の場所は `-QtDir` で指定できる
 - MuPDF は Release（/MD）で作るため、アプリも Release か RelWithDebInfo で作る。Debug はリンクできない
 - `build.ps1` は BOM 付き UTF-8・CRLF で保存する（Windows PowerShell 5.1 が日本語を読むため）
 
@@ -130,4 +131,5 @@ Windows ではすべて実装済みで、自動テスト（`core_test`・`app_te
 - Windows では、コピーの直後にほかのアプリがクリップボードを使用中にすることがある。使用中のアプリは、こちらがデータを渡すのを待っていることもあるので、処理を止めずに待ってやり直す（`copyToClipboard`）
 - 同梱の BIZ UD を画面に小さく出すと、字間が崩れる。`QFont::PreferNoHinting` を付ける
 - `vertical.pdf` は LibreOffice で作った縦書きの見本
+- `fz_throw` のある関数には、範囲を抜けたものも含めて、後始末の要る C++ のオブジェクトを置かない。MSVC の longjmp は後始末も行い、ARM64 では解放済みのものをもう一度解放して落ちた（`Signature.cpp` の `createDigest`）。別の関数に分け、取り込まれないようにする
 - メモリー検査のビルド中にヘッダーを変えない。古い形と新しい形が混ざり、実際にはない不具合が出る

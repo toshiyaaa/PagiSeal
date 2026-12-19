@@ -14,7 +14,15 @@
   <url type="homepage">@PAGISEAL_HOMEPAGE@</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@PROJECT_VERSION@" date="2026-12-16">
+    <release version="@PROJECT_VERSION@" date="2026-12-19">
+      <description>
+        <ul>
+          <li>ARM64 の Windows 11 に対応</li>
+          <li>電子署名で時刻認証局につながらないとき、アプリが終了することがある不具合を修正</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.0.4" date="2026-12-16">
       <description>
         <p>吹き出しや文字の枠が、貼り付けた文字の幅のまま入るように直しました。</p>
         <ul>

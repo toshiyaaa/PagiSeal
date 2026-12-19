@@ -5,7 +5,8 @@
   PowerShell 7 と Inno Setup 6 が要る。署名には、利用者の証明書ストアにあるコード署名の証明書を使う。
 #>
 param(
-    [string]$WorkDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\pagiseal-build')),
+    [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
+    [string]$WorkDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\..\pagiseal-build$(if ($Arch -eq 'arm64') { '-arm64' })")),
     [string]$QtDir = $env:QT_DIR
 )
 $ErrorActionPreference = 'Stop'
@@ -16,7 +17,7 @@ Write-Host "PagiSeal $version"
 # build.ps1 は Windows PowerShell で動かす。PowerShell 7 の部品の場所を引き継がせない
 $modules = $env:PSModulePath
 $env:PSModulePath = $null
-$arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'build.ps1'), '-WorkDir', $WorkDir, '-Package')
+$arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'build.ps1'), '-Arch', $Arch, '-WorkDir', $WorkDir, '-Package')
 if ($QtDir) { $arguments += @('-QtDir', $QtDir) }
 & powershell.exe @arguments
 $code = $LASTEXITCODE
@@ -28,6 +29,8 @@ $stage = Join-Path $WorkDir 'dist\PagiSeal'
 $thumb = $env:PAGISEAL_SIGN_THUMBPRINT
 $output = Join-Path $WorkDir 'installer'
 $isccArgs = @("/DAppVersion=$version", "/DStageDir=$stage", "/DOutputDir=$output")
+$suffix = ''
+if ($Arch -eq 'arm64') { $isccArgs += '/DArm64'; $suffix = '-arm64' }
 if ($thumb) {
     $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $signtool) { throw 'signtool.exe が見つかりません' }
@@ -50,7 +53,7 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFile
 if (-not $iscc) { throw 'Inno Setup 6（ISCC.exe）が見つかりません' }
 & $iscc /Q @isccArgs (Join-Path $root 'installer\PagiSeal.iss')
 if ($LASTEXITCODE) { throw 'インストーラーを作れませんでした' }
-$setup = Join-Path $output "PagiSeal-$version-Setup.exe"
+$setup = Join-Path $output "PagiSeal-$version$suffix-Setup.exe"
 if ($thumb) {
     & $signtool.FullName verify /pa $setup | Out-Null
     if ($LASTEXITCODE) { throw 'インストーラーの署名を確かめられません' }

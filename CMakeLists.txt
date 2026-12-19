@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PagiSeal VERSION 0.0.4 LANGUAGES C CXX)
+project(PagiSeal VERSION 0.0.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ endif()
 add_library(mupdf_deps INTERFACE)
 target_include_directories(mupdf_deps SYSTEM INTERFACE "${MUPDF_ROOT}/include")
 if(MSVC)
-  # scripts/windows/build.ps1 が platform/win32/mupdf.sln から作る（x64・Release・/MD）。
+  # scripts/windows/build.ps1 が platform/win32/mupdf.sln から作る（x64 か ARM64・Release・/MD）。
   # そのため、アプリも Release か RelWithDebInfo で作る（Debug は実行時ライブラリが違い、リンクできない）
   set(MUPDF_LIBDIR "${MUPDF_ROOT}/platform/win32/x64/Release" CACHE PATH "")
   file(GLOB MUPDF_LIBS "${MUPDF_LIBDIR}/lib*.lib")
@@ -204,9 +204,14 @@ if(PAGISEAL_BUILD_APP)
     install(FILES resources/licenses/mupdf-third-party.txt resources/licenses/openssl.txt DESTINATION licenses)
     install(DIRECTORY resources/licenses/qt DESTINATION licenses)
     # 電子署名に使う OpenSSL の DLL
-    file(GLOB OPENSSL_DLLS "${OPENSSL_INCLUDE_DIR}/../bin/libcrypto-*-x64.dll")
+    if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+      set(OPENSSL_DLL_ARCH arm64)
+    else()
+      set(OPENSSL_DLL_ARCH x64)
+    endif()
+    file(GLOB OPENSSL_DLLS "${OPENSSL_INCLUDE_DIR}/../bin/libcrypto-*-${OPENSSL_DLL_ARCH}.dll")
     if(NOT OPENSSL_DLLS)
-      file(GLOB OPENSSL_DLLS "${OPENSSL_INCLUDE_DIR}/../libcrypto-*-x64.dll")
+      file(GLOB OPENSSL_DLLS "${OPENSSL_INCLUDE_DIR}/../libcrypto-*-${OPENSSL_DLL_ARCH}.dll")
     endif()
     if(NOT OPENSSL_DLLS)
       message(WARNING "libcrypto の DLL が見つかりません。配布用のフォルダに手で入れてください")

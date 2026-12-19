@@ -8,8 +8,10 @@
     powershell -ExecutionPolicy Bypass -File .\scripts\windows\build.ps1
 #>
 param(
+    # arm64 は、ARM64 の Windows の上でだけ作れる（テストも動かすため）
+    [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
     # 省略すると、ソースのフォルダのとなり。日本語や空白が入らない、短い場所にする（MuPDF のビルドが長いパスで失敗しないように）
-    [string]$WorkDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\pagiseal-build')),
+    [string]$WorkDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\..\..\pagiseal-build$(if ($Arch -eq 'arm64') { '-arm64' })")),
     # 例：C:\Qt\6.8.3\msvc2022_64 （省略すると C:\Qt から新しいものを探す）
     [string]$QtDir = $env:QT_DIR,
     # OpenSSL 3.2 以上の開発用一式（include と lib があるフォルダ。省略すると標準の場所から探す）
@@ -38,12 +40,15 @@ function Invoke-Tool([string]$Name, [string[]]$Arguments) {
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) { throw 'Visual Studio 2022 以降が必要です（「C++ によるデスクトップ開発」を選んで入れてください）' }
-$VsDir = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $VsDir) { throw 'Visual Studio に「C++ によるデスクトップ開発」を追加してください' }
+$Arm = $Arch -eq 'arm64'
+if ($Arm -and $env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { throw 'ARM64 版は、ARM64 の Windows の上で作ってください' }
+$component = if ($Arm) { 'Microsoft.VisualStudio.Component.VC.Tools.ARM64' } else { 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64' }
+$VsDir = & $vswhere -latest -products * -requires $component -property installationPath
+if (-not $VsDir) { throw "Visual Studio に「C++ によるデスクトップ開発」を追加してください（$component）" }
 
 if (-not $QtDir) {
-    $QtDir = Get-ChildItem 'C:\Qt\6.*\msvc*_64' -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -notmatch 'arm' } |
+    $QtDir = Get-ChildItem 'C:\Qt\6.*\msvc*64' -Directory -ErrorAction SilentlyContinue |
+        Where-Object { ($_.Name -match 'arm64') -eq $Arm } |
         Sort-Object { [version]$_.Parent.Name } | Select-Object -Last 1 -ExpandProperty FullName
 }
 if (-not $QtDir -or -not (Test-Path (Join-Path $QtDir 'lib\cmake\Qt6\Qt6Config.cmake'))) {
@@ -59,7 +64,9 @@ foreach ($part in 'TextToSpeech', 'Multimedia') {
 
 # 電子署名に使う。証明書ストアを読むため 3.2 以上が要る
 if (-not $OpenSslDir) {
-    $OpenSslDir = @("$env:ProgramFiles\OpenSSL-Win64", "$env:ProgramFiles\OpenSSL", 'C:\OpenSSL-Win64') |
+    $candidates = if ($Arm) { @("$env:ProgramFiles\OpenSSL-Win64-ARM", "$env:ProgramFiles\OpenSSL-WinARM64", 'C:\OpenSSL-Win64-ARM') }
+        else { @("$env:ProgramFiles\OpenSSL-Win64", "$env:ProgramFiles\OpenSSL", 'C:\OpenSSL-Win64') }
+    $OpenSslDir = $candidates |
         Where-Object { Test-Path (Join-Path $_ 'include\openssl\opensslv.h') } | Select-Object -First 1
 }
 if (-not $OpenSslDir -or -not (Test-Path (Join-Path $OpenSslDir 'include\openssl\opensslv.h'))) {
@@ -71,7 +78,7 @@ $OpenSslVersion = [version](('MAJOR', 'MINOR', 'PATCH' | ForEach-Object {
 if ($OpenSslVersion -lt [version]'3.2.0') { throw "OpenSSL が古すぎます（$OpenSslVersion、$OpenSslDir）。3.2 以上が必要です" }
 
 # Visual Studio のコンパイラを使えるようにする
-$vcvars = Join-Path $VsDir 'VC\Auxiliary\Build\vcvars64.bat'
+$vcvars = Join-Path $VsDir "VC\Auxiliary\Build\$(if ($Arm) { 'vcvarsarm64.bat' } else { 'vcvars64.bat' })"
 & cmd.exe /d /s /c "`"$vcvars`" >nul && set" | ForEach-Object {
     if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
 }
@@ -82,11 +89,13 @@ foreach ($tool in 'cl', 'msbuild', 'cmake', 'ninja', 'ctest') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool が見つかりません" }
 }
 # MuPDF のプロジェクトは古いツールセットを指定しているため、入っている一番新しいものに置き換える
-$Toolset = Get-ChildItem (Join-Path $VsDir 'MSBuild\Microsoft\VC\v*\Platforms\x64\PlatformToolsets\v14*') -Directory |
+$Platform = if ($Arm) { 'ARM64' } else { 'x64' }
+$Toolset = Get-ChildItem (Join-Path $VsDir "MSBuild\Microsoft\VC\v*\Platforms\$Platform\PlatformToolsets\v14*") -Directory |
     Where-Object { $_.Name -match '^v\d+$' } | Sort-Object { [int]$_.Name.Substring(1) } |
     Select-Object -Last 1 -ExpandProperty Name
 if (-not $Toolset) { throw 'Visual Studio のツールセットが見つかりません' }
 
+Write-Host "種類          : $Arch"
 Write-Host "Visual Studio : $VsDir（$Toolset）"
 Write-Host "Qt            : $QtDir"
 Write-Host "OpenSSL       : $OpenSslDir（$OpenSslVersion）"
@@ -100,8 +109,8 @@ $env:CL = "/d1trimfile:$WorkDir\ /d1trimfile:$Root\"
 # ---- MuPDF
 
 $MuPdf = Join-Path $WorkDir "src\mupdf-$MuPdfVersion-source"
-$MuPdfLib = Join-Path $MuPdf 'platform\win32\x64\Release\libmupdf.lib'
-$Done = Join-Path $MuPdf 'pagiseal-built.txt'
+$MuPdfLib = Join-Path $MuPdf "platform\win32\$Platform\Release\libmupdf.lib"
+$Done = Join-Path $MuPdf "pagiseal-built$(if ($Arm) { '-arm64' }).txt"
 $Stamp = "$MuPdfVersion $Toolset 1" # MuPDF への修正を変えたら、最後の数字を増やす
 if (-not (Test-Path $Done) -or (Get-Content $Done -Raw).Trim() -ne $Stamp) {
     New-Item -ItemType Directory -Force (Join-Path $WorkDir 'dl'), (Join-Path $WorkDir 'src') | Out-Null
@@ -143,7 +152,7 @@ if (-not (Test-Path $Done) -or (Get-Content $Done -Raw).Trim() -ne $Stamp) {
     Write-Host 'MuPDF をビルドしています（数分かかります）…'
     # mutool までリンクできれば、必要なライブラリがすべてそろっている
     Invoke-Tool 'msbuild' @((Join-Path $MuPdf 'platform\win32\mupdf.sln'), '/t:mutool', '/m', '/v:minimal', '/nologo',
-        '/p:Configuration=Release', '/p:Platform=x64', "/p:PlatformToolset=$Toolset")
+        '/p:Configuration=Release', "/p:Platform=$Platform", "/p:PlatformToolset=$Toolset")
     if (-not (Test-Path $MuPdfLib)) { throw "MuPDF のライブラリができていません: $MuPdfLib" }
     Set-Content $Done $Stamp -Encoding ASCII
 }
@@ -152,7 +161,13 @@ if (-not (Test-Path $Done) -or (Get-Content $Done -Raw).Trim() -ne $Stamp) {
 
 $Build = Join-Path $WorkDir 'build'
 $Places = @("-DCMAKE_PREFIX_PATH=$($QtDir -replace '\\', '/')", "-DMUPDF_ROOT=$($MuPdf -replace '\\', '/')",
-    "-DOPENSSL_ROOT_DIR=$($OpenSslDir -replace '\\', '/')")
+    "-DMUPDF_LIBDIR=$((Split-Path $MuPdfLib) -replace '\\', '/')", "-DOPENSSL_ROOT_DIR=$($OpenSslDir -replace '\\', '/')")
+if ($Arm) {
+    # CMake が x64 版だと、OpenSSL のライブラリも x64 のフォルダから探してしまうので、場所を渡す
+    $OpenSslLib = "$($OpenSslDir -replace '\\', '/')/lib/VC/arm64"
+    $Places += @("-DLIB_EAY_RELEASE=$OpenSslLib/MD/libcrypto.lib", "-DLIB_EAY_DEBUG=$OpenSslLib/MDd/libcrypto.lib",
+        "-DSSL_EAY_RELEASE=$OpenSslLib/MD/libssl.lib", "-DSSL_EAY_DEBUG=$OpenSslLib/MDd/libssl.lib")
+}
 Invoke-Tool 'cmake' (@('-S', $Root, '-B', $Build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
     '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl') + $Places)
 Invoke-Tool 'cmake' @('--build', $Build)
