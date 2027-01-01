@@ -1,6 +1,7 @@
 #include "core/pdf/Ocr.h"
 
 #include "core/pdf/Guard.h"
+#include "core/pdf/HandReader.h"
 #include "core/pdf/TextEditor.h"
 
 #include <tesseract/baseapi.h>
@@ -203,6 +204,105 @@ float average(const std::vector<OcrWord>& words)
     return weight > 0 ? float(sum / weight) : 0;
 }
 
+// 手書きの文字を読み、words に入れる。自動のときは、印刷の文字として自信を持って読めたところは、そのまま残す。入れ替えた割合（0〜1）を返す
+float readHandwriting(const fz_pixmap& pix, const OcrOptions& options, std::vector<OcrWord>& words, const std::function<bool(int)>& progress, bool* stopped)
+{
+    const GrayImage image{pix.samples, pix.w, pix.h, pix.stride};
+    const std::vector<TextBox> boxes = options.hand->find(image);
+    if (boxes.empty())
+        return 0;
+    const float k = 72.f / float(options.dpi);
+    // 縦長の範囲が多ければ、縦書きのページ
+    float tall = 0, wide = 0;
+    for (const TextBox& b : boxes)
+        (b.height > b.width * 1.5f ? tall : b.width > b.height * 1.5f ? wide : wide) += b.width * b.height;
+    const bool page = options.direction == OcrDirection::Automatic ? tall > wide : options.direction == OcrDirection::Vertical;
+
+    struct Line {
+        TextBox box;
+        std::vector<OcrWord> words;
+    };
+    std::vector<Line> lines;
+    std::vector<char> gone(words.size());
+    size_t letters = 0;
+    for (size_t i = 0; i < boxes.size(); ++i) {
+        if (progress && !progress(int(i * 100 / boxes.size()))) {
+            *stopped = true;
+            return 0;
+        }
+        const TextBox& b = boxes[i];
+        std::vector<OcrWord> covered;
+        std::vector<size_t> indexes;
+        for (size_t n = 0; n < words.size(); ++n) {
+            const float dx = (words[n].area.x0 + words[n].area.x1) / 2 / k - b.cx, dy = (words[n].area.y0 + words[n].area.y1) / 2 / k - b.cy;
+            const float u = dx * std::cos(b.angle) + dy * std::sin(b.angle), v = dy * std::cos(b.angle) - dx * std::sin(b.angle);
+            if (!gone[n] && std::fabs(u) < b.width / 2 && std::fabs(v) < b.height / 2) {
+                covered.push_back(words[n]);
+                indexes.push_back(n);
+            }
+        }
+        const float printed = average(covered);
+        if (printed >= 75)
+            continue;
+        const bool vertical = b.height > b.width * 1.5f || (page && b.width < b.height * 1.5f);
+        Line line{b, {}};
+        for (HandPiece& p : options.hand->read(image, b, vertical, !options.japanese)) {
+            OcrWord w;
+            w.text = std::move(p.text);
+            w.area = {p.x0 * k, p.y0 * k, p.x1 * k, p.y1 * k};
+            w.confidence = p.confidence;
+            w.vertical = vertical;
+            w.spaceAfter = p.spaceAfter;
+            line.words.push_back(std::move(w));
+        }
+        // 図や汚れを文字と間違えたものは、自信が低い
+        if (average(line.words) < std::max(45.f, printed))
+            continue;
+        for (const size_t n : indexes)
+            gone[n] = 1;
+        for (const OcrWord& w : line.words)
+            letters += w.text.size();
+        lines.push_back(std::move(line));
+    }
+    if (lines.empty())
+        return 0;
+    // 残した文字と合わせて、読む順に並べ直す
+    size_t kept = 0;
+    for (size_t n = 0, last = size_t(-1); n < words.size(); ++n) {
+        if (gone[n])
+            continue;
+        if (last == size_t(-1) || words[last].line != words[n].line)
+            lines.push_back({});
+        lines.back().words.push_back(words[n]);
+        kept += words[n].text.size();
+        last = n;
+    }
+    const float share = float(letters) / float(letters + kept);
+    for (Line& line : lines) {
+        if (line.box.width > 0)
+            continue;
+        fz_rect area = line.words[0].area;
+        for (const OcrWord& w : line.words)
+            area = fz_union_rect(area, w.area);
+        line.box = {(area.x0 + area.x1) / 2 / k, (area.y0 + area.y1) / 2 / k, (area.x1 - area.x0) / k, (area.y1 - area.y0) / k, 0};
+        if (share > 0.5f && average(line.words) < 40) // 手書きのページで、印刷の文字として読んだ残りかす
+            line.words.clear();
+    }
+    std::vector<TextBox> places;
+    for (const Line& line : lines)
+        places.push_back(line.box);
+    words.clear();
+    int number = 0;
+    for (const size_t i : readingOrder(places, page)) {
+        for (OcrWord& w : lines[i].words) {
+            w.line = number;
+            words.push_back(std::move(w));
+        }
+        ++number;
+    }
+    return share;
+}
+
 } // namespace
 
 float OcrPage::confidence() const { return average(words); }
@@ -220,7 +320,7 @@ OcrPage recognize(const Document& document, int number, const OcrOptions& wanted
         if (sizes.empty())
             return page;
         std::nth_element(sizes.begin(), sizes.begin() + std::ptrdiff_t(sizes.size() / 2), sizes.end());
-        if (sizes[sizes.size() / 2] > 6.5f && page.confidence() > 70)
+        if (options.style == OcrStyle::Handwritten || (sizes[sizes.size() / 2] > 6.5f && page.confidence() > 70))
             return page;
         options.dpi = 300;
         OcrPage finer = recognize(document, number, options, progress);
@@ -252,9 +352,16 @@ OcrPage recognize(const Document& document, int number, const OcrOptions& wanted
             result.angle = float(skew);
         }
     }
+    bool stopped = false;
+    const bool handOnly = options.hand && options.style == OcrStyle::Handwritten, both = options.hand && options.style == OcrStyle::Automatic;
+    if (handOnly) {
+        readHandwriting(*pix.get(), options, result.words, progress, &stopped);
+        if (stopped)
+            result.words.clear();
+        return result;
+    }
     const std::string data = toUtf8(options.data);
     // 日本語の学習データは英数字も読める。英語のデータを混ぜると、漢字を英字と間違えることが増える
-    bool stopped = false;
     const bool onlyVertical = options.japanese && options.direction == OcrDirection::Vertical;
     result.words = run(c, pix.get(), data, !options.japanese ? "eng" : onlyVertical ? "jpn_vert" : "jpn", options.dpi, progress, &stopped);
     // 横書きとしてうまく読めないときは、縦書きとして読み直し、良い方を使う
@@ -266,6 +373,8 @@ OcrPage recognize(const Document& document, int number, const OcrOptions& wanted
                 result.words = std::move(other);
         }
     }
+    if (!stopped && both)
+        readHandwriting(*pix.get(), options, result.words, progress, &stopped);
     if (stopped)
         result.words.clear();
     return result;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <random>
 #include <set>
 
@@ -254,15 +255,43 @@ void rotatePages(Document& document, const std::vector<int>& pages, int degrees)
     });
 }
 
-void insertBlankPage(Document& document, int at, PageSize size)
+// 紙の線を描く命令。四辺に余白を残し、線の間隔がそろうように、真ん中に寄せる
+static std::string rulingCommands(PageSize size, Ruling ruling)
+{
+    if (ruling == Ruling::None)
+        return {};
+    constexpr float mm = 72.f / 25.4f;
+    const bool grid = ruling == Ruling::Grid;
+    const float edge = (grid ? 10 : 15) * mm, gap = (grid ? 5 : ruling == Ruling::Across ? 8 : 10) * mm;
+    const int columns = int((size.width - 2 * edge) / gap), rows = int((size.height - 2 * edge) / gap);
+    const float width = ruling == Ruling::Across ? size.width - 2 * edge : float(columns) * gap, height = ruling == Ruling::Down ? size.height - 2 * edge : float(rows) * gap;
+    const float left = (size.width - width) / 2, bottom = (size.height - height) / 2;
+    std::string out = "q 0.72 G 0.4 w\n";
+    const auto line = [&out](float x0, float y0, float x1, float y1) {
+        char text[96];
+        std::snprintf(text, sizeof text, "%.2f %.2f m %.2f %.2f l S\n", double(x0), double(y0), double(x1), double(y1));
+        out += text;
+    };
+    if (ruling != Ruling::Down)
+        for (int i = 0; i <= rows; ++i)
+            line(left, bottom + float(i) * gap, left + width, bottom + float(i) * gap);
+    if (ruling != Ruling::Across)
+        for (int i = 0; i <= columns; ++i)
+            line(left + float(i) * gap, bottom, left + float(i) * gap, bottom + height);
+    return out + "Q\n";
+}
+
+void insertBlankPage(Document& document, int at, PageSize size, Ruling ruling)
 {
     fz_context* c = document.ctx();
+    const std::string commands = rulingCommands(size, ruling);
     document.operation("Insert page", [&] {
         ObjHandle page(c), resources(c);
         BufferHandle contents(c);
         guard(c, [&] {
             resources.ref() = pdf_new_dict(c, document.pdf(), 1);
-            contents.ref() = fz_new_buffer(c, 1);
+            contents.ref() = fz_new_buffer(c, commands.size() + 1);
+            fz_append_data(c, contents.get(), commands.data(), commands.size());
             page.ref() = pdf_add_page(c, document.pdf(), {0, 0, size.width, size.height}, 0, resources.get(), contents.get());
             pdf_insert_page(c, document.pdf(), at, page.get());
         });

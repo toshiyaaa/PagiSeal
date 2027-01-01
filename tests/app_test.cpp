@@ -1162,6 +1162,8 @@ private slots:
         pdf::OcrOptions options;
         options.data = ocrDataFolder();
         QVERIFY(!options.data.empty());
+        options.hand = handReader();
+        QVERIFY(options.hand != nullptr);
         QCOMPARE(tools.tab->perform([&](pdf::Document& d) { result[0] = pdf::recognize(d, 0, options); }), QString());
         whenDialog("ocr-review", [](QDialog* d) {
             auto* table = d->findChild<QTableWidget*>();
@@ -2137,7 +2139,7 @@ private slots:
             walk(a->menu());
         for (const char* text :
              {"開く", "保存", "名前を付けて保存…", "サイズを小さくして保存…", "Web 用に最適化して保存…", "パスワードを付けて保存…", "パスワードを外して保存…", "PDF と画像をまとめる…", "Word・Excel などを PDF にする…",
-              "コピーした画像から PDF を作る…", "ほかの形式に変換…", "長期保存用（PDF/A）で保存…", "添付ファイル…", "文書の情報…", "印刷", "閉じる", "終了", "元に戻す", "やり直す", "コピー",
+              "コピーした画像から PDF を作る…", "白紙の PDF を作る…", "閉じたタブをもう一度開く", "ファイルを読み直す", "ファイルのあるフォルダを開く", "ほかの形式に変換…", "長期保存用（PDF/A）で保存…", "添付ファイル…", "文書の情報…", "印刷", "閉じる", "終了", "元に戻す", "やり直す", "コピー",
               "このページの文字をすべて選択", "範囲を画像としてコピー", "言葉を探す", "次の結果", "前の結果", "フォルダの中の PDF を検索…", "文字と画像を直す", "文字を探して置き換え…", "画像を入れる…",
               "リンクを作る…", "Word に変換して大きく書き直す…", "大きくする", "小さくする", "100%", "横幅に合わせる", "ページ全体を見る", "1 ページずつ", "見開き", "見開き（表紙は 1 ページ）",
               "右とじ（縦書きの本など）", "表示を右に回す", "表示を左に回す", "左の一覧", "右の設定の欄", "道具の列をたたむ", "ボタンの並びと大きさを変える…", "新しいウィンドウを開く", "今のタブを新しいウィンドウへ移す", "印鑑を文字で作る…", "印鑑を画像から作る…",
@@ -2367,6 +2369,218 @@ private slots:
         waitComplete(*third);
         third->close();
         QTRY_VERIFY(MainWindow::all().isEmpty());
+    }
+
+    // 打った直後に閉じても、変更を見落とさない。裏で反映しきる前に調べると、何も聞かずに閉じてしまう
+    void closingRightAfterTyping()
+    {
+        QTemporaryDir folder;
+        const QString file = folder.filePath("doc.pdf");
+        QVERIFY(QFile::copy(sample("contract.pdf"), file));
+        MainWindow window(*m_context);
+        window.resize(1180, 820);
+        window.show();
+        window.openFile(file);
+        waitComplete(window);
+        const QPointer<DocumentTab> tab = window.currentTab();
+        tab->worker()->edit([](pdf::Document&) { QThread::msleep(300); }); // 裏の処理が混んでいるとき
+        tab->worker()->addMark(0, [] {
+            stamp::MarkSpec s;
+            s.type = pdf::MarkType::Rectangle;
+            s.center = {300, 400};
+            s.size = {100, 60};
+            return s.build();
+        }());
+        QString asked;
+        QTimer::singleShot(600, &window, [&asked] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                asked = box->text();
+                box->reject(); // ［やめる］
+            }
+        });
+        QTest::keyClick(&window, Qt::Key_W, Qt::ControlModifier);
+        QVERIFY(asked.contains("doc.pdf"));
+        QVERIFY(tab && window.currentTab() == tab);
+    }
+
+    // 閉じたタブをもう一度開く。前に見ていたページと見え方で開く
+    void reopening()
+    {
+        const auto restore = qScopeGuard([] { QSettings().remove("recent"); });
+        QTemporaryDir folder;
+        const QString one = folder.filePath("one.pdf"), two = folder.filePath("two.pdf"), gone = folder.filePath("gone.pdf");
+        for (const QString& f : {one, two, gone})
+            QVERIFY(QFile::copy(sample("contract.pdf"), f));
+        MainWindow window(*m_context);
+        window.resize(1180, 820);
+        window.show();
+        for (const QString& f : {one, two, gone}) {
+            window.openFile(f);
+            waitComplete(window);
+        }
+        auto* tabs = window.findChild<DocumentTabs*>();
+        tabs->setCurrentIndex(1);
+        PageView* view = window.currentTab()->view();
+        view->setOptions({Spread::FacingWithCover, true, 90});
+        view->setZoom(0.6);
+        view->goToPage(view->pageCount() - 1);
+        const int page = view->currentPage();
+        QVERIFY(page > 0);
+        // Ctrl+Tab で、となりのタブへ移る
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_Tab, Qt::ControlModifier);
+        QCOMPARE(tabs->currentIndex(), 2);
+        QTest::keyClick(&window, Qt::Key_W, Qt::ControlModifier);
+        QVERIFY(QFile::remove(gone));
+        tabs->setCurrentIndex(0);
+        QTest::keyClick(&window, Qt::Key_W, Qt::ControlModifier);
+        QTest::keyClick(&window, Qt::Key_W, Qt::ControlModifier);
+        QCOMPARE(tabs->count(), 0);
+
+        QTest::keyClick(&window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        waitComplete(window);
+        QCOMPARE(window.currentTab()->path(), two);
+        view = window.currentTab()->view();
+        QVERIFY(view->options() == (LayoutOptions{Spread::FacingWithCover, true, 90}));
+        QCOMPARE(view->fit(), Fit::None);
+        QVERIFY(std::abs(view->zoom() - 0.6) < 0.001);
+        QCOMPARE(view->currentPage(), page);
+        QTest::keyClick(&window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        waitComplete(window);
+        QCOMPARE(window.currentTab()->path(), one);
+        QCOMPARE(window.currentTab()->view()->fit(), Fit::Width);
+        QTest::keyClick(&window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier); // 消えたファイルは飛ばす
+        QCOMPARE(tabs->count(), 2);
+        // 壊れた設定では、いつもの見え方にする
+        for (const char* bad : {"", "1,9,1,0,0,0", "1,0,nan,0,0,0", "1,0,1,0,0,45", "2,0,1,0,0,0", "1,0,0,0,0,0"}) {
+            const QString before = window.currentTab()->view()->look();
+            window.currentTab()->view()->setLook(bad);
+            QCOMPARE(window.currentTab()->view()->look(), before);
+        }
+    }
+
+    // ほかのアプリがファイルを変えたら、読み直すか聞く
+    void changedOutside()
+    {
+        QTemporaryDir folder;
+        const QString file = folder.filePath("doc.pdf"), other = folder.filePath("other.pdf");
+        QVERIFY(QFile::copy(sample("contract.pdf"), file) && QFile::copy(sample("vertical.pdf"), other));
+        MainWindow window(*m_context);
+        window.resize(1180, 820);
+        window.show();
+        window.openFile(other);
+        waitComplete(window);
+        window.openFile(file);
+        waitComplete(window);
+        auto* tabs = window.findChild<DocumentTabs*>();
+        tabs->tabBar()->moveTab(1, 0);
+        const auto rewrite = [&](int pages) {
+            pdf::Document d(*m_context);
+            for (int i = 0; i < pages; ++i)
+                pdf::insertBlankPage(d, i, {300, 400});
+            d.saveAs(toPath(file));
+            QFile f(file); // 書き込みが落ち着いた状態にする
+            QVERIFY(f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-10 - pages), QFileDevice::FileModificationTime));
+        };
+        int asked = 0;
+        const auto answer = [&](const QString& button) {
+            QTimer::singleShot(700, &window, [&asked, button] {
+                if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    ++asked;
+                    for (QAbstractButton* b : box->buttons())
+                        if (b->text() == button) {
+                            b->click();
+                            return;
+                        }
+                }
+            });
+        };
+        rewrite(7);
+        answer(QStringLiteral("このまま見る"));
+        window.openFile(file);
+        QTest::qWait(900);
+        QCOMPARE(asked, 1);
+        QVERIFY(window.currentTab()->view()->pageCount() != 7);
+        window.openFile(file); // 同じ変更については、もう聞かない
+        QVERIFY(!QApplication::activeModalWidget());
+        rewrite(5);
+        answer(QStringLiteral("読み直す"));
+        window.openFile(file);
+        waitComplete(window);
+        QCOMPARE(asked, 2);
+        QCOMPARE(window.currentTab()->view()->pageCount(), 5);
+        QCOMPARE(tabs->count(), 2);
+        QCOMPARE(tabs->currentIndex(), 0); // 並びは変わらない
+        // 自分で読み直す
+        rewrite(3);
+        actionOf(window, "reload")->trigger();
+        waitComplete(window);
+        QCOMPARE(window.currentTab()->view()->pageCount(), 3);
+    }
+
+    // 白紙の PDF
+    void blankPages()
+    {
+        QTemporaryDir folder;
+        const QString file = folder.filePath("blank.pdf");
+        {
+            pdf::Document d(*m_context);
+            int at = 0;
+            for (const auto ruling : {pdf::Ruling::None, pdf::Ruling::Across, pdf::Ruling::Down, pdf::Ruling::Grid})
+                pdf::insertBlankPage(d, at++, {595.276f, 841.89f}, ruling);
+            d.saveAs(toPath(file));
+        }
+        pdf::Document d(*m_context, toPath(file));
+        QCOMPARE(d.pageCount(), 4);
+        const auto crossings = [&](int page, bool down) { // 真ん中を横切る線の数
+            const pdf::Image image = d.render(page, 144);
+            int count = 0;
+            bool was = false;
+            for (int i = 0, n = down ? image.height : image.width; i < n; ++i) {
+                // 線と平行に重ならないよう、少しずらした 2 本で見る
+                const auto dark = [&](int shift) {
+                    const int x = down ? image.width / 2 + shift : i, y = down ? i : image.height / 2 + shift;
+                    return image.rgb[size_t(y * image.width + x) * 3] < 250;
+                };
+                const bool now = dark(0) && dark(7);
+                count += now && !was;
+                was = now;
+            }
+            return count;
+        };
+        QCOMPARE(crossings(0, true) + crossings(0, false), 0);
+        QCOMPARE(crossings(1, true), 34); // (297 - 30) / 8 = 33 段
+        QCOMPARE(crossings(1, false), 0);
+        QCOMPARE(crossings(2, false), 19); // (210 - 30) / 10 = 18 行
+        QCOMPARE(crossings(2, true), 0);
+        QCOMPARE(crossings(3, true), 56);
+        QCOMPARE(crossings(3, false), 39);
+
+        MainWindow window(*m_context);
+        window.resize(1180, 820);
+        window.show();
+        StampLibrary stamps;
+        QString opened;
+        bool shown = false;
+        whenDialog("tool-blank", [&shown](QDialog* d) { shown = true; d->reject(); });
+        blankPdf(toolsFor(window, stamps, &opened));
+        QVERIFY(shown && opened.isEmpty());
+
+        // 写真を渡すと、まとめる画面に入る。PDF はそのまま開く
+        const QString photo = folder.filePath(QStringLiteral("写真.png"));
+        QImage picture(60, 40, QImage::Format_RGB32);
+        picture.fill(Qt::red);
+        QVERIFY(picture.save(photo));
+        int rows = 0;
+        whenDialog("combine-photo", [&rows](QDialog* d) {
+            rows = d->findChild<QTableWidget*>()->rowCount();
+            d->reject();
+        });
+        window.openFiles({file, photo});
+        QCOMPARE(rows, 1);
+        waitComplete(window);
+        QCOMPARE(window.currentTab()->path(), file);
+        shoot(window, "blank");
     }
 
     // 2 つ目に起動したほうから、先のほうへファイルを渡す
@@ -3397,6 +3611,22 @@ private slots:
             waitComplete(window);
             QTest::qWait(400);
             shoot(window, mode == theme::Mode::Light ? "light" : "dark");
+
+            // 何枚も開いたとき、どれを見ているかがひと目で分かるか
+            QTemporaryDir copies;
+            for (const QString& name : {QStringLiteral("会計報告 9月分"), QStringLiteral("2026年度 会場使用契約書（控え）"), QStringLiteral("名簿")}) {
+                const QString file = copies.filePath(name + ".pdf");
+                QVERIFY(QFile::copy(folder + "/sample.pdf", file));
+                window.openFile(file);
+                waitComplete(window);
+            }
+            window.findChild<DocumentTabs*>()->setCurrentIndex(1);
+            waitComplete(window);
+            QTest::qWait(400);
+            shoot(window, mode == theme::Mode::Light ? "tabs-light" : "tabs-dark");
+            window.resize(900, 600); // 入りきらないとき
+            QTest::qWait(400);
+            shoot(window, mode == theme::Mode::Light ? "tabs-narrow-light" : "tabs-narrow-dark");
         }
         theme::apply(theme::Mode::Light);
     }
@@ -3781,7 +4011,7 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     QStandardPaths::setTestModeEnabled(true);
     setupApplication();
-    QApplication::setOrganizationName("PagiSealTest"); // 利用者の設定に触れない
+    QApplication::setOrganizationName("PagiSealTest" + qEnvironmentVariable("PAGISEAL_TEST_GROUP")); // 利用者の設定に触れない。分けて同時に動かすときは、組ごとに別にする
     AppTest test;
     return QTest::qExec(&test, argc, argv);
 }

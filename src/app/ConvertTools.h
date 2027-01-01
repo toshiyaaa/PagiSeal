@@ -8,7 +8,9 @@
 namespace pagiseal::app {
 
 void convertPdf(const ToolContext& tools);     // Word・Excel・画像などへ
-void officeToPdf(const ToolContext& tools);    // Microsoft Office で PDF に
+void officeToPdf(const ToolContext& tools, QStringList files = {}); // Microsoft Office で PDF に。files が空なら、選んでもらう
+QString officeFilter();                        // ファイルを選ぶ画面で使う
+void blankPdf(const ToolContext& tools);       // 何も書いていない PDF を作る
 void rewriteInOffice(const ToolContext& tools); // 大きな書き直しの手順
 void clipboardToPdf(const ToolContext& tools);
 void saveArchive(const ToolContext& tools);    // PDF/A

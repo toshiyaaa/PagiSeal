@@ -21,9 +21,10 @@ exec flatpak run "${SANDBOX[@]}" --share=network ${PAGISEAL_SHOTS:+--filesystem=
   --env=LC_ALL=C.UTF-8 --command=bash "$SDK" -c '
 set -e
 [ -f "$2/src/mupdf-1.28.7-source/pagiseal-built" ] || "$1/scripts/fetch_mupdf.sh" "$2"
+"$1/scripts/fetch_onnxruntime.sh" "$2"
 NAME=${3//,/-}
 BUILD="$2/build${NAME:+-$NAME}"
-cmake -S "$1" -B "$BUILD" -G Ninja -DMUPDF_ROOT="$2/src/mupdf-1.28.7-source" \
+cmake -S "$1" -B "$BUILD" -G Ninja -DMUPDF_ROOT="$2/src/mupdf-1.28.7-source" -DONNXRUNTIME_ROOT="$2/src/onnxruntime-1.32.0-x64" \
   ${3:+-DCMAKE_CXX_FLAGS=-fsanitize=$3 -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=$3}
 cmake --build "$BUILD" -- -k 0
 # 配布するものと同じ書体をそろえて試す

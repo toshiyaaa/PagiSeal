@@ -81,11 +81,6 @@ qsizetype appendTiff(QByteArray& out, const pdf::Image& image, int dpi, qsizetyp
     return link;
 }
 
-QString officeFilter()
-{
-    return ConvertTools::tr("文書") + " (*.docx *.docm *.doc *.rtf *.odt *.txt *.xlsx *.xlsm *.xlsb *.xls *.csv *.ods *.pptx *.pptm *.ppsx *.ppt *.pps *.odp)";
-}
-
 // 足りないソフトがあれば知らせる
 bool lacksOffice(const ToolContext& tools, const QString& title, const QStringList& missing)
 {
@@ -97,6 +92,11 @@ bool lacksOffice(const ToolContext& tools, const QString& title, const QStringLi
 }
 
 } // namespace
+
+QString officeFilter()
+{
+    return ConvertTools::tr("文書") + " (*.docx *.docm *.doc *.rtf *.odt *.txt *.xlsx *.xlsm *.xlsb *.xls *.csv *.ods *.pptx *.pptm *.ppsx *.ppt *.pps *.odp)";
+}
 
 QStringList writeImages(const pdf::Document& document, const std::vector<int>& pages, ImageFormat format, int dpi, const QString& output,
                         const std::function<bool(int)>& progress)
@@ -214,7 +214,7 @@ void convertPdf(const ToolContext& tools)
 
 // ---- Microsoft Office
 
-void officeToPdf(const ToolContext& tools)
+void officeToPdf(const ToolContext& tools, QStringList files)
 {
     const QString title = ConvertTools::tr("Word・Excel などを PDF にする");
 #ifndef Q_OS_WIN
@@ -226,7 +226,8 @@ void officeToPdf(const ToolContext& tools)
         lacksOffice(tools, title, {QStringLiteral("Microsoft Office（Word・Excel・PowerPoint）")});
         return;
     }
-    const QStringList files = QFileDialog::getOpenFileNames(tools.window, title, {}, officeFilter());
+    if (files.isEmpty())
+        files = QFileDialog::getOpenFileNames(tools.window, title, {}, officeFilter());
     if (files.isEmpty() || lacksOffice(tools, title, missingOffice(files)))
         return;
     QString folder = QFileInfo(files[0]).absolutePath();
@@ -324,6 +325,54 @@ void clipboardToPdf(const ToolContext& tools)
         const std::unique_ptr<pdf::Context> context = tools.context.clone();
         pdf::Document d(*context);
         pdf::insertImagePage(d, 0, toBytes(png), {});
+        d.saveAs(toPath(path));
+    } catch (const std::exception& e) {
+        QMessageBox::warning(tools.window, title, QString::fromUtf8(e.what()));
+        return;
+    }
+    tools.open(path);
+}
+
+void blankPdf(const ToolContext& tools)
+{
+    const QString title = ConvertTools::tr("白紙の PDF を作る");
+    ToolDialog dialog(tools.window, title, ConvertTools::tr("次へ"));
+    const struct {
+        QString name;
+        double width, height; // mm
+    } papers[] = {{"A4", 210, 297}, {"A3", 297, 420}, {"A5", 148, 210}, {"B4", 257, 364}, {"B5", 182, 257}, {ConvertTools::tr("はがき"), 100, 148}};
+    auto* paper = new QComboBox;
+    for (const auto& p : papers)
+        paper->addItem(p.name);
+    dialog.rows()->addRow(ConvertTools::tr("用紙"), paper);
+    auto* turn = new QComboBox;
+    turn->addItems({ConvertTools::tr("縦向き"), ConvertTools::tr("横向き")});
+    dialog.rows()->addRow(ConvertTools::tr("紙の向き"), turn);
+    auto* lines = new QComboBox; // pdf::Ruling の順
+    lines->addItems({ConvertTools::tr("なし（白紙）"), ConvertTools::tr("横の線（横書き用）"), ConvertTools::tr("縦の線（縦書き用）"), ConvertTools::tr("方眼（5 mm）")});
+    dialog.rows()->addRow(ConvertTools::tr("紙の線"), lines);
+    auto* count = new QSpinBox;
+    count->setRange(1, 200);
+    count->setSuffix(ConvertTools::tr(" 枚"));
+    dialog.rows()->addRow(ConvertTools::tr("枚数"), count);
+    dialog.addNote(ConvertTools::tr("できた PDF には、［書き込み］の［文字を書く］で文字を、［画像を貼る］で写真を入れられます。"));
+    if (!dialog.run())
+        return;
+    QString path = QFileDialog::getSaveFileName(tools.window, title, QDir::homePath() + '/' + ConvertTools::tr("新しい書類") + ".pdf", ConvertTools::tr("PDF ファイル (*.pdf)"));
+    if (path.isEmpty())
+        return;
+    if (QFileInfo(path).suffix().isEmpty())
+        path += ".pdf";
+    constexpr double k = 72 / 25.4;
+    const auto& p = papers[paper->currentIndex()];
+    pdf::PageSize size{float(p.width * k), float(p.height * k)};
+    if (turn->currentIndex() == 1)
+        std::swap(size.width, size.height);
+    try {
+        const std::unique_ptr<pdf::Context> context = tools.context.clone();
+        pdf::Document d(*context);
+        for (int i = 0; i < count->value(); ++i)
+            pdf::insertBlankPage(d, i, size, pdf::Ruling(lines->currentIndex()));
         d.saveAs(toPath(path));
     } catch (const std::exception& e) {
         QMessageBox::warning(tools.window, title, QString::fromUtf8(e.what()));

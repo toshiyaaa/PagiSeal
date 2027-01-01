@@ -54,6 +54,9 @@ public:
     void zoomStep(int direction);
     void setFit(Fit fit);
     void setOptions(const LayoutOptions& options);
+    // 拡大率・並べ方・向きを、次に開いたときのために 1 つの文字列にする。読み取れない文字列は無視する
+    QString look() const;
+    void setLook(const QString& look);
 
     // つかんで動かす。スペースキーを押している間か、ボタンで選んでいる間
     bool handActive() const { return m_handHeld || m_handTool; }

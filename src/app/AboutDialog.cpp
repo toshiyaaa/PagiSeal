@@ -87,7 +87,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent)
     contact->setTextInteractionFlags(Qt::TextBrowserInteraction);
     contact->setOpenExternalLinks(true);
     addLine(theme::note(tr("無料で使えるオープンソースのソフトウェアです（AGPL-3.0-or-later）。"
-                           "MuPDF（AGPLv3）、Qt（LGPLv3、© The Qt Company Ltd.）、Tesseract・OpenSSL（Apache-2.0）、Leptonica（BSD-2-Clause）、"
+                           "MuPDF（AGPLv3）、Qt（LGPLv3、© The Qt Company Ltd.）、Tesseract・OpenSSL（Apache-2.0）、Leptonica（BSD-2-Clause）、ONNX Runtime（MIT）、PP-OCR（Apache-2.0）、国立国会図書館の NDLOCR-Lite（CC BY 4.0）、"
                            "HarfBuzz（MIT）、BIZ UDゴシック・BIZ UD明朝（OFL-1.1）を使っています。")),
             "quiet");
     m_status = addLine({}, "aboutError");

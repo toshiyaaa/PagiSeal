@@ -27,7 +27,7 @@ jobs:
           path: |
             ~/.cache/pagiseal-build/kde-6.11/src
             ~/.cache/pagiseal-build/kde-6.11/fonts
-          key: mupdf-${{ hashFiles('scripts/fetch_mupdf.sh', 'scripts/mupdf-vertical.patch', 'scripts/fetch_fonts.sh') }}
+          key: mupdf-${{ hashFiles('scripts/fetch_mupdf.sh', 'scripts/mupdf-vertical.patch', 'scripts/fetch_fonts.sh', 'scripts/fetch_onnxruntime.sh', 'scripts/onnxruntime-ops.config') }}
       - name: Build and test
         if: ${{ !contains(github.event.head_commit.message, '[skip tests]') }}
         run: |

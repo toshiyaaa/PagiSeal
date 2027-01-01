@@ -157,10 +157,63 @@ if (-not (Test-Path $Done) -or (Get-Content $Done -Raw).Trim() -ne $Stamp) {
     Set-Content $Done $Stamp -Encoding ASCII
 }
 
+# ---- ONNX Runtime（手書きの文字認識を動かす部品）
+# 公式の配布物には、使い方の記録を送る機能が入っている。それを外し、必要な計算だけを入れて、小さく作る
+
+$OnnxVersion = '1.32.0'
+$OnnxCommit = 'fab30a46491a40f5e4c968b80e8a59acbbb91b53'
+$Onnx = Join-Path $WorkDir "src\onnxruntime-$OnnxVersion-$Arch" # できたもの（include と lib）
+$OnnxOps = Join-Path $Root 'scripts\onnxruntime-ops.config'
+$OnnxStamp = "$OnnxCommit $((Get-FileHash $OnnxOps -Algorithm SHA256).Hash) 1" # 作り方を変えたら、最後の数字を増やす
+$OnnxDone = Join-Path $Onnx 'pagiseal-built.txt'
+if (-not (Test-Path $OnnxDone) -or (Get-Content $OnnxDone -Raw).Trim() -ne $OnnxStamp) {
+    foreach ($tool in 'git', 'python') {
+        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool が見つかりません（ONNX Runtime のビルドに使います。Python は 3.10 以上）" }
+    }
+    New-Item -ItemType Directory -Force (Join-Path $WorkDir 'src') | Out-Null
+    $source = Join-Path $WorkDir 'src\onnxruntime'
+    if (-not (Test-Path (Join-Path $source 'cmake\CMakeLists.txt'))) {
+        Write-Host 'ONNX Runtime を取得しています…'
+        Invoke-Tool 'git' @('-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1', '--branch', "v$OnnxVersion", 'https://github.com/microsoft/onnxruntime', $source)
+    }
+    $commit = (& git -C $source rev-parse HEAD).Trim()
+    if ($commit -ne $OnnxCommit) { throw "ONNX Runtime のソースが違います。$source を消して、やり直してください（$commit）" }
+    $venv = Join-Path $WorkDir 'onnx-python'
+    if (-not (Test-Path (Join-Path $venv 'Scripts\python.exe'))) { Invoke-Tool 'python' @('-m', 'venv', $venv) }
+    $python = Join-Path $venv 'Scripts\python.exe'
+    Invoke-Tool $python @('-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', 'flatbuffers==26.12.11')
+    # ARM64 は Visual Studio の形式でないと、CPU の種類を正しく判定しない。x64 は、ARM64 の PC の上でも x64 用になるように Ninja を使う
+    $generator = if (-not $Arm) { 'Ninja' }
+        elseif ([version](& $vswhere -latest -products * -requires $component -property installationVersion) -ge [version]'18.0') { 'Visual Studio 18 2026' }
+        else { 'Visual Studio 17 2022' }
+    $made = Join-Path $WorkDir "src\onnxruntime-build-$Arch"
+    Write-Host 'ONNX Runtime をビルドしています（数分〜数十分かかります）…'
+    $options = @((Join-Path $source 'tools\ci_build\build.py'), '--build_dir', $made, '--config', 'MinSizeRel', '--update', '--build', '--parallel', "$env:NUMBER_OF_PROCESSORS",
+        '--build_shared_lib', '--skip_tests', '--skip_submodule_sync', '--skip_pip_install', '--cmake_generator', $generator,
+        '--no_telemetry', '--minimal_build', 'extended', '--disable_ml_ops', '--disable_generation_ops',
+        '--include_ops_by_config', $OnnxOps, '--enable_reduced_operator_type_support', '--compile_no_warning_as_error',
+        '--cmake_extra_defines', 'onnxruntime_BUILD_UNIT_TESTS=OFF')
+    if ($Arm) { $options = @($options[0], '--arm64') + $options[1..($options.Count - 1)] }
+    $before = $env:PYTHONUTF8, $env:PROCESSOR_ARCHITECTURE
+    $env:PYTHONUTF8 = '1'
+    if (-not $Arm) { $env:PROCESSOR_ARCHITECTURE = 'AMD64' }
+    Invoke-Tool $python $options
+    $env:PYTHONUTF8, $env:PROCESSOR_ARCHITECTURE = $before
+    $dll = Get-ChildItem $made -Recurse -Filter onnxruntime.dll | Select-Object -First 1
+    if (-not $dll) { throw 'onnxruntime.dll ができていません' }
+    $bytes = [IO.File]::ReadAllBytes($dll.FullName)
+    $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 4)
+    if ($machine -ne $(if ($Arm) { 0xAA64 } else { 0x8664 })) { throw "onnxruntime.dll が $Arch 用になっていません: $($dll.FullName)" }
+    New-Item -ItemType Directory -Force (Join-Path $Onnx 'lib'), (Join-Path $Onnx 'include') | Out-Null
+    Copy-Item $dll.FullName (Join-Path $Onnx 'lib')
+    Copy-Item (Join-Path $source 'include\onnxruntime\core\session\onnxruntime_*.h') (Join-Path $Onnx 'include')
+    Set-Content $OnnxDone $OnnxStamp -Encoding ASCII
+}
+
 # ---- アプリ
 
 $Build = Join-Path $WorkDir 'build'
-$Places = @("-DCMAKE_PREFIX_PATH=$($QtDir -replace '\\', '/')", "-DMUPDF_ROOT=$($MuPdf -replace '\\', '/')",
+$Places = @("-DCMAKE_PREFIX_PATH=$($QtDir -replace '\\', '/')", "-DMUPDF_ROOT=$($MuPdf -replace '\\', '/')", "-DONNXRUNTIME_ROOT=$($Onnx -replace '\\', '/')",
     "-DMUPDF_LIBDIR=$((Split-Path $MuPdfLib) -replace '\\', '/')", "-DOPENSSL_ROOT_DIR=$($OpenSslDir -replace '\\', '/')")
 if ($Arm) {
     # CMake が x64 版だと、OpenSSL のライブラリも x64 のフォルダから探してしまうので、場所を渡す

@@ -6,3 +6,4 @@
 *.traineddata binary
 *.png binary
 *.ico binary
+*.ort binary

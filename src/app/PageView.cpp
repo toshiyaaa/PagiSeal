@@ -347,6 +347,27 @@ void PageView::setOptions(const LayoutOptions& options)
     viewChanged();
 }
 
+QString PageView::look() const
+{
+    return QStringLiteral("1,%1,%2,%3,%4,%5").arg(int(m_fit)).arg(m_zoom, 0, 'f', 4).arg(int(m_options.spread)).arg(int(m_options.rightToLeft)).arg(m_options.rotation);
+}
+
+void PageView::setLook(const QString& look)
+{
+    const QStringList parts = look.split(u',');
+    if (parts.size() != 6 || parts[0] != "1") // 先頭は形式の版
+        return;
+    const int fit = parts[1].toInt(), spread = parts[3].toInt(), rotation = parts[5].toInt();
+    const double zoom = parts[2].toDouble();
+    if (fit < 0 || fit > int(Fit::Page) || spread < 0 || spread > int(Spread::FacingWithCover) || rotation < 0 || rotation > 270 || rotation % 90 || !(zoom >= 0.1 && zoom <= 32))
+        return;
+    setOptions({Spread(spread), parts[4] == "1", rotation});
+    if (Fit(fit) == Fit::None)
+        setZoom(zoom);
+    else
+        setFit(Fit(fit));
+}
+
 void PageView::remember()
 {
     m_back.push_back(positionAt({viewportPixels().width() / 2, 0}));

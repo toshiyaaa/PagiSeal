@@ -17,9 +17,10 @@ flatpak build-init "$OUT/app" "$ID" org.kde.Sdk org.kde.Platform "$VERSION"
 flatpak build --share=network --filesystem="$ROOT" --filesystem="$CACHE" --env=LC_ALL=C.UTF-8 "$OUT/app" bash -c '
 set -e
 [ -f "$2/src/mupdf-1.28.7-source/pagiseal-built" ] || "$1/scripts/fetch_mupdf.sh" "$2"
+"$1/scripts/fetch_onnxruntime.sh" "$2"
 "$1/scripts/fetch_fonts.sh" "$2/fonts"
 cmake -S "$1" -B "$2/flatpak" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app \
-  -DPAGISEAL_APP_ID="$3" -DPAGISEAL_BUILD_TESTS=OFF -DMUPDF_ROOT="$2/src/mupdf-1.28.7-source" \
+  -DPAGISEAL_APP_ID="$3" -DPAGISEAL_BUILD_TESTS=OFF -DMUPDF_ROOT="$2/src/mupdf-1.28.7-source" -DONNXRUNTIME_ROOT="$2/src/onnxruntime-1.32.0-x64" \
   -DPAGISEAL_EXTRA_FONTS="$2/fonts"
 cmake --build "$2/flatpak" --target pagiseal
 cmake --install "$2/flatpak" --strip' _ "$ROOT" "$CACHE" "$ID"

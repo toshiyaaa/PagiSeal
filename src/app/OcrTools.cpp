@@ -1,5 +1,6 @@
 #include "app/OcrTools.h"
 
+#include "core/pdf/HandReader.h"
 #include "core/pdf/Pages.h"
 
 #include "app/DocumentTab.h"
@@ -11,6 +12,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -96,6 +98,31 @@ std::filesystem::path ocrDataFolder()
         if (QDir(folder).exists("jpn.traineddata"))
             return toPath(QDir(folder).absolutePath());
     return {};
+}
+
+std::shared_ptr<pdf::HandReader> handReader()
+{
+    const QString here = QApplication::applicationDirPath();
+#ifdef Q_OS_WIN
+    const QString name = "/onnxruntime.dll";
+#else
+    const QString name = "/../lib/libonnxruntime.so.1";
+#endif
+    QString data, runtime;
+    for (const QString& folder : {here + "/handwriting", here + "/../share/pagiseal/handwriting", QStringLiteral(PAGISEAL_HANDWRITING_SOURCE)})
+        if (data.isEmpty() && QDir(folder).exists("read.ort"))
+            data = QDir(folder).absolutePath();
+    for (const QString& file : {here + name, QStringLiteral(PAGISEAL_ONNXRUNTIME_SOURCE)})
+        if (runtime.isEmpty() && QFileInfo(file).isFile())
+            runtime = QFileInfo(file).canonicalFilePath();
+    if (data.isEmpty() || runtime.isEmpty())
+        return {};
+    try {
+        return std::make_shared<pdf::HandReader>(toPath(data), toPath(runtime));
+    } catch (const std::exception& e) {
+        qWarning("手書きの文字認識を使えません: %s", e.what());
+        return {};
+    }
 }
 
 bool reviewText(const ToolContext& tools, std::map<int, pdf::OcrPage>& pages, const std::map<int, int>& turns)
@@ -190,6 +217,9 @@ void recognizeText(const ToolContext& tools)
     auto* language = new QComboBox;
     language->addItems({OcrTools::tr("日本語（英数字を含む）"), OcrTools::tr("英語だけ")});
     dialog.rows()->addRow(OcrTools::tr("言語"), language);
+    auto* style = new QComboBox; // pdf::OcrStyle の順
+    style->addItems({OcrTools::tr("自動（印刷と手書き）"), OcrTools::tr("印刷された文字だけ（速い）"), OcrTools::tr("手書きの文字だけ")});
+    dialog.rows()->addRow(OcrTools::tr("文字の種類"), style);
     auto* direction = new QComboBox;
     direction->addItems({OcrTools::tr("自動"), OcrTools::tr("横書き"), OcrTools::tr("縦書き")});
     dialog.rows()->addRow(OcrTools::tr("文字の向き"), direction);
@@ -206,7 +236,7 @@ void recognizeText(const ToolContext& tools)
     auto* review = new QCheckBox(OcrTools::tr("PDF に入れる前に、読み取った文字を確かめる"));
     review->setChecked(true);
     dialog.rows()->addRow(QString(), review);
-    dialog.addNote(OcrTools::tr("紙をスキャンした PDF を、検索とコピーができるようにします。すべてこの PC の中で処理し、外には送りません。\n1 ページに数秒〜十数秒かかります。"));
+    dialog.addNote(OcrTools::tr("紙をスキャンした PDF を、検索とコピーができるようにします。すべてこの PC の中で処理し、外には送りません。\n1 ページに数秒〜十数秒かかります。手書きは、ていねいに書いた文字ほど正しく読めます。"));
     if (!dialog.run())
         return;
 
@@ -216,11 +246,16 @@ void recognizeText(const ToolContext& tools)
     options.data = data;
     options.japanese = language->currentIndex() == 0;
     options.direction = pdf::OcrDirection(direction->currentIndex());
+    options.style = pdf::OcrStyle(style->currentIndex());
     options.deskew = deskew->isChecked();
     options.clean = clean->isChecked();
     int skipped = 0;
     std::map<int, int> turns; // 向きを直すページと、回す角度
     if (!runWithCopy(tools, title, OcrTools::tr("文字を読み取っています…"), int(pages.size()) * 100, [&, skipPages = skip->isChecked(), turnPages = upright->isChecked()](pdf::Document& d, TaskProgress& progress) {
+            if (options.style != pdf::OcrStyle::Printed)
+                options.hand = handReader(); // 読み込みに少しかかるので、裏で行う
+            if (!options.hand && options.style == pdf::OcrStyle::Handwritten)
+                throw std::runtime_error("手書きの文字を読む部品が見つかりません。アプリを入れ直してください");
             for (size_t i = 0; i < pages.size(); ++i) {
                 if (!progress.step(int(i) * 100))
                     return;

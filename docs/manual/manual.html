@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>PagiSeal 使い方ガイド</title><link rel="stylesheet" href="manual.css"></head><body>
-<div class="cover"><img src="../../assets/icon/pagiseal.svg" alt=""><div><h1>PagiSeal</h1><p>使い方ガイド</p><p>バージョン 0.0.5</p></div></div>
+<div class="cover"><img src="../../assets/icon/pagiseal.svg" alt=""><div><h1>PagiSeal</h1><p>使い方ガイド</p><p>バージョン 0.0.6</p></div></div>
 
 <p style="margin-top:22px">PagiSeal（ページシール）は、PDF を見る、書き込む、印鑑を押す、直す、まとめる、守る、という作業を 1 つでできるアプリです。書類の内容を外に送ることはなく、すべてお使いのパソコンの中で処理します。</p>
 <div class="note"><b>このガイドの書き方</b>　<b class="k">［ ］</b>で囲んだ言葉は、画面のボタンやメニューの名前です。<kbd>Ctrl</kbd>＋<kbd>S</kbd> は、<kbd>Ctrl</kbd> キーを押したまま <kbd>S</kbd> を押すことを表します。</div>
@@ -16,14 +16,16 @@
 <p>Linux では、<b class="k">PagiSeal-（版）.flatpak</b> をソフトウェアのアプリで開くか、端末で <code>flatpak install --user ファイル名</code> を実行します。</p>
 <h3>PDF を開く</h3>
 <figure class="band"><img src="images/start.png" alt="起動したときの画面"><figcaption>起動したときの画面。下の枠に、最近使ったファイルが並びます</figcaption></figure>
-<ul><li>まん中の <b class="k">［PDF を開く］</b> を押して、ファイルを選びます。</li><li>この画面に PDF のファイルをマウスで引いてきて、放しても開けます。</li><li>前に使った書類は、<b class="k">［最近使ったファイル］</b> の一覧を押すだけで、前に見ていたページから開きます。</li><li>エクスプローラーで PDF を右クリックし、［プログラムから開く］で PagiSeal を選ぶこともできます。</li><li>PagiSeal が開いているときに別の PDF をダブルクリックすると、同じ画面の<b>タブ</b>で開きます。</li></ul>
+<ul><li>まん中の <b class="k">［PDF を開く］</b> を押して、ファイルを選びます。</li><li>この画面に PDF のファイルをマウスで引いてきて、放しても開けます。写真や Word などのファイルを置くと、PDF にしてから開きます。</li><li>前に使った書類は、<b class="k">［最近使ったファイル］</b> の一覧を押すだけで、前に見ていたページから、同じ大きさと並べ方で開きます。</li><li>エクスプローラーで PDF を右クリックし、［プログラムから開く］で PagiSeal を選ぶこともできます。</li><li>PagiSeal が開いているときに別の PDF をダブルクリックすると、同じ画面の<b>タブ</b>で開きます。</li></ul>
+<h3>新しい PDF を作る</h3>
+<table><tr><td>写真や Word から作る</td><td>起動したときの画面の <b class="k">［写真や Word から作る］</b> を押し、ファイルを選びます。写真は、いくつか選ぶと 1 つの PDF にまとまります。Word・Excel・PowerPoint には Microsoft Office が要ります。</td></tr><tr><td>白紙から作る</td><td><b class="k">［白紙から作る］</b> を押し、用紙・向き・紙の線（横の線、縦の線、方眼）・枚数を決めます。できた紙には、文字や写真を入れられます。［ファイル］メニューの <b class="k">［白紙の PDF を作る…］</b> でも同じです。</td></tr></table>
 <div class="note"><b>間違えても大丈夫です。</b>　すぐに <b class="k">［元に戻す］</b>（<kbd>Ctrl</kbd>＋<kbd>Z</kbd>）を押してください。何回でも前に戻れます。［保存］を押すまで、元のファイルは変わりません。</div>
 
 <h2 id="s2">2. 画面の見方</h2>
 <figure><img src="images/screen.png" alt="画面の各部"><figcaption>書類を開いたときの画面</figcaption></figure>
 <table><tr><td><span class="num">1</span> メニュー</td><td>すべての機能がここに入っています。</td></tr><tr><td><span class="num">2</span> いつもの道具</td><td>開く、保存、印刷、元に戻す、ページの移動、拡大・縮小など、よく使うものです。</td></tr><tr><td><span class="num">3</span> タブ</td><td>したいことを選びます。選ぶと、下の道具が入れ替わります。</td></tr><tr><td><span class="num">4</span> 道具</td><td>選んだタブの道具です。画面の幅に入りきらないものは <b class="k">［ほかの道具］</b> の中にあります。</td></tr><tr><td><span class="num">5</span> 左の一覧</td><td>ページ・しおり・検索・書き込みの一覧です。押すと、その場所へ移ります。</td></tr><tr><td><span class="num">6</span> 紙面</td><td>書類が出るところです。</td></tr><tr><td><span class="num">7</span> 右の欄</td><td>今使っている道具の説明と、色や大きさの設定が出ます。</td></tr><tr><td><span class="num">8</span> 下の帯</td><td>用紙の大きさと、お知らせが出ます。</td></tr></table>
 <h3>いくつかの書類を開く</h3>
-<table><tr><td>書類を切り替える</td><td>紙面の上に並んでいる、書類の名前のタブを押します。タブは、左右に引いて並べ替えられます。</td></tr><tr><td>2 つの書類を並べて見る</td><td>書類のタブを、列の外まで引いて放すと、別のウィンドウになります。タブを右クリックして <b class="k">［新しいウィンドウへ移す］</b> を選んでも同じです。</td></tr><tr><td>1 つの画面に戻す</td><td>タブを、もう 1 つの PagiSeal の上まで引いて放します。タブを右クリックして、移す先を選ぶこともできます。</td></tr></table>
+<table><tr><td>書類を切り替える</td><td>紙面の上に並んでいる、書類の名前のタブを押します。タブは、左右に引いて並べ替えられます。</td></tr><tr><td>2 つの書類を並べて見る</td><td>書類のタブを、列の外まで引いて放すと、別のウィンドウになります。タブを右クリックして <b class="k">［新しいウィンドウへ移す］</b> を選んでも同じです。</td></tr><tr><td>1 つの画面に戻す</td><td>タブを、もう 1 つの PagiSeal の上まで引いて放します。タブを右クリックして、移す先を選ぶこともできます。</td></tr><tr><td>閉じた書類をもう一度開く</td><td><kbd>Ctrl</kbd>＋<kbd>Shift</kbd>＋<kbd>T</kbd> を押すか、［ファイル］メニューの <b class="k">［閉じたタブをもう一度開く］</b> を選びます。</td></tr><tr><td>ファイルのある場所を開く</td><td>タブを右クリックして <b class="k">［ファイルのあるフォルダを開く］</b> を選びます。</td></tr><tr><td>ほかのアプリで直した書類</td><td>開いている間にほかのアプリで変わると、読み直すかどうかを聞きます。自分で読み直すときは、［ファイル］メニューの <b class="k">［ファイルを読み直す］</b> を選びます。</td></tr></table>
 <h3>タブごとの道具</h3>
 <figure><img src="images/tools-view.png" alt=""><figcaption>［見る］：表示のしかた、スライドショー、読み上げ、文字の読み取り、比較</figcaption></figure>
 <figure><img src="images/tools-mark.png" alt=""><figcaption>［書き込み］：文字、チェックや ○ ×、画像、ふせん、蛍光ペン、線や図形</figcaption></figure>
@@ -146,6 +148,8 @@
 <p>スキャナーやコピー機で紙を読み取った PDF は、全体が 1 枚の写真のようなものです。文字認識をすると、言葉を探したり、文字をコピーしたりできるようになります。</p>
 <figure class="mid"><img src="images/dialog-ocr.png" alt="文字認識の画面"></figure>
 <ol><li>［見る］タブの <b class="k">［文字を読み取る］</b> を押します。</li><li>ふつうは、そのまま <b class="k">［読み取る］</b> を押します。1 ページに数秒から十数秒かかります。</li><li>読み取った文字の一覧が出ます。色の付いた行は間違っているかもしれないので、ダブルクリックして直します。</li><li><b class="k">［この内容で PDF に入れる］</b> を押します。紙面の見た目は変わりません。</li></ol>
+<h3>手書きの文字</h3>
+<p>印刷された文字に手書きが混ざっていても、<b class="k">［文字の種類］</b> が <b class="k">［自動（印刷と手書き）］</b> なら、そのまま読み取れます。ていねいに書いた文字ほど、正しく読めます。くずした文字や、とても薄い文字は間違えやすいので、一覧で確かめてください。全部が手書きの紙は <b class="k">［手書きの文字だけ］</b> を選ぶと、早く終わります。</p>
 <div class="note">文字の読み取りは、すべてお使いのパソコンの中で行います。インターネットには送りません。</div>
 
 <h2 id="s16">16. ほかの形式と変換する</h2>

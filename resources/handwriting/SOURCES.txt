@@ -1,0 +1,14 @@
+このフォルダのファイルの出典
+
+find.ort（文字の場所を見つけるモデル）
+  PP-OCRv6_tiny_det（PaddlePaddle Authors）
+  https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx
+  Apache License 2.0（全文は licenses フォルダ、または https://www.apache.org/licenses/LICENSE-2.0 ）
+  変更点：ONNX Runtime の小さな形式（ORT）に変えた（結果は同じ）
+
+read.ort・chars.txt（文字を読み取るモデルと、文字の一覧）
+  NDLOCR-Lite の文字列認識モデル parseq-ndl-24x384-50-tiny（国立国会図書館）
+  https://github.com/ndl-lab/ndlocr-lite
+  クリエイティブ・コモンズ 表示 4.0 国際（CC BY 4.0、https://creativecommons.org/licenses/by/4.0/legalcode.ja ）
+  変更点：容量を減らすため、重みを 8 ビットに変換し、ONNX Runtime の小さな形式（ORT）に変えた。文字の一覧は、設定ファイルから取り出した
+  国立国会図書館が、このアプリや変更を推奨しているわけではない

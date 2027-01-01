@@ -1,5 +1,7 @@
 // 中核部分を画面なしで試すためのコマンド
 #include "core/pdf/Convert.h"
+#include "core/pdf/HandReader.h"
+#include "core/pdf/Ocr.h"
 #include "core/pdf/TextEditor.h"
 
 #include <cstdio>
@@ -29,7 +31,8 @@ int usage()
                "  pagiseal-cli text    入力.pdf ページ\n"
                "  pagiseal-cli render  入力.pdf ページ 出力.png [dpi]\n"
                "  pagiseal-cli replace 入力.pdf ページ 元の文字 新しい文字 出力.pdf [代わりのフォント.ttf]\n"
-               "  pagiseal-cli convert 入力.pdf 出力.docx（.xlsx・.pptx・.csv・.txt）\n",
+               "  pagiseal-cli convert 入力.pdf 出力.docx（.xlsx・.pptx・.csv・.txt）\n"
+               "  pagiseal-cli ocr     入力.pdf ページ 学習データのフォルダ [手書きのデータのフォルダ onnxruntime のファイル [0=自動 1=印刷 2=手書き]]\n",
                stderr);
     return 2;
 }
@@ -46,6 +49,23 @@ int run(const std::vector<std::string>& a)
                     doc.wasRepaired() ? "壊れていたため直して開きました" : "なし");
     } else if (a[1] == "text" && a.size() == 4) {
         std::fputs(doc.pageText(page).c_str(), stdout);
+    } else if (a[1] == "ocr" && a.size() >= 5) {
+        OcrOptions options;
+        options.data = pathOf(a[4]);
+        if (a.size() > 6)
+            options.hand = std::make_shared<HandReader>(pathOf(a[5]), pathOf(a[6]));
+        if (a.size() > 7)
+            options.style = OcrStyle(std::atoi(a[7].c_str()));
+        int line = -1;
+        const OcrPage result = recognize(doc, page, options);
+        std::fprintf(stderr, "確かさ %.1f\n", double(result.confidence()));
+        for (const OcrWord& w : result.words) {
+            if (line >= 0 && w.line != line)
+                std::puts("");
+            line = w.line;
+            std::fputs((w.text + (w.spaceAfter ? " " : "")).c_str(), stdout);
+        }
+        std::puts("");
     } else if (a[1] == "render" && a.size() >= 5) {
         doc.renderToPng(page, a.size() > 5 ? float(std::atof(a[5].c_str())) : 96.0f, pathOf(a[4]));
     } else if (a[1] == "replace" && a.size() >= 7) {

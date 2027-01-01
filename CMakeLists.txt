@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PagiSeal VERSION 0.0.5 LANGUAGES C CXX)
+project(PagiSeal VERSION 0.0.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,6 +52,7 @@ add_library(pagiseal_core STATIC
   src/core/pdf/Convert.cpp
   src/core/pdf/FontEmbed.cpp
   src/core/pdf/Form.cpp
+  src/core/pdf/HandReader.cpp
   src/core/pdf/Images.cpp
   src/core/pdf/Linearize.cpp
   src/core/pdf/Links.cpp
@@ -72,6 +73,18 @@ target_link_libraries(pagiseal_core PRIVATE OpenSSL::Crypto)
 # 文字認識。MuPDF に入っている Tesseract をそのまま使う
 target_include_directories(pagiseal_core SYSTEM PRIVATE
   "${MUPDF_ROOT}/thirdparty/tesseract/include" "${MUPDF_ROOT}/scripts/tesseract")
+# 手書きの文字認識。動かす部品（ONNX Runtime）は、使うときに読み込むので、ここではヘッダーだけを使う
+set(ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime の配布物を広げたフォルダ（include と lib がある）")
+if(NOT EXISTS "${ONNXRUNTIME_ROOT}/include/onnxruntime_cxx_api.h")
+  message(FATAL_ERROR "ONNX Runtime がありません: ${ONNXRUNTIME_ROOT}（scripts/windows/build.ps1 か scripts/fetch_onnxruntime.sh）")
+endif()
+if(WIN32)
+  set(ONNXRUNTIME_LIBRARY "${ONNXRUNTIME_ROOT}/lib/onnxruntime.dll")
+else()
+  set(ONNXRUNTIME_LIBRARY "${ONNXRUNTIME_ROOT}/lib/libonnxruntime.so.1")
+  target_link_libraries(pagiseal_core PRIVATE ${CMAKE_DL_LIBS})
+endif()
+target_include_directories(pagiseal_core SYSTEM PRIVATE "${ONNXRUNTIME_ROOT}/include")
 if(MSVC)
   target_compile_options(pagiseal_core PUBLIC /utf-8 /W4 /permissive- /wd4611) # 4611: setjmp（Guard.h の決まりで安全にしている）
   target_compile_definitions(pagiseal_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -157,6 +170,8 @@ if(PAGISEAL_BUILD_APP)
   target_compile_definitions(pagiseal_app PRIVATE
     PAGISEAL_VERSION="${PROJECT_VERSION}" PAGISEAL_APP_ID="${PAGISEAL_APP_ID}" PAGISEAL_HOMEPAGE="${PAGISEAL_HOMEPAGE}"
     PAGISEAL_TESSDATA_SOURCE="$<$<NOT:$<CONFIG:Release>>:${CMAKE_SOURCE_DIR}/resources/tessdata>"
+    PAGISEAL_HANDWRITING_SOURCE="$<$<NOT:$<CONFIG:Release>>:${CMAKE_SOURCE_DIR}/resources/handwriting>"
+    PAGISEAL_ONNXRUNTIME_SOURCE="$<$<NOT:$<CONFIG:Release>>:${ONNXRUNTIME_LIBRARY}>"
     PAGISEAL_FONT_SOURCE="$<$<NOT:$<CONFIG:Release>>:${CMAKE_SOURCE_DIR}/resources/fonts>"
     PAGISEAL_GUIDE_SOURCE="$<$<NOT:$<CONFIG:Release>>:${CMAKE_SOURCE_DIR}/docs/manual/PagiSeal-Guide.pdf>")
   if(NOT MSVC)
@@ -197,6 +212,9 @@ if(PAGISEAL_BUILD_APP)
     install(FILES ${FONT_FILES} DESTINATION fonts)
     file(GLOB TESSDATA_FILES "${CMAKE_SOURCE_DIR}/resources/tessdata/*")
     install(FILES ${TESSDATA_FILES} DESTINATION tessdata)
+    install(DIRECTORY resources/handwriting DESTINATION .)
+    install(FILES "${ONNXRUNTIME_LIBRARY}" DESTINATION .)
+    install(DIRECTORY resources/licenses/onnxruntime DESTINATION licenses)
     install(FILES docs/manual/PagiSeal-Guide.pdf DESTINATION manual RENAME "使い方ガイド.pdf")
     # Windows でそのまま開けるように、拡張子を .txt にする
     install(FILES LICENSE DESTINATION licenses RENAME LICENSE.txt)
@@ -237,6 +255,10 @@ if(PAGISEAL_BUILD_APP)
     install(FILES docs/manual/PagiSeal-Guide.pdf DESTINATION ${CMAKE_INSTALL_DATADIR}/pagiseal/manual RENAME "使い方ガイド.pdf")
     file(GLOB TESSDATA_FILES "${CMAKE_SOURCE_DIR}/resources/tessdata/*")
     install(FILES ${TESSDATA_FILES} DESTINATION ${CMAKE_INSTALL_DATADIR}/pagiseal/tessdata)
+    install(DIRECTORY resources/handwriting DESTINATION ${CMAKE_INSTALL_DATADIR}/pagiseal)
+    file(REAL_PATH "${ONNXRUNTIME_LIBRARY}" ONNXRUNTIME_REAL)
+    install(FILES "${ONNXRUNTIME_REAL}" DESTINATION ${CMAKE_INSTALL_LIBDIR} RENAME libonnxruntime.so.1)
+    install(DIRECTORY resources/licenses/onnxruntime DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/pagiseal)
     install(FILES LICENSE THIRD_PARTY.md resources/licenses/mupdf-third-party.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/pagiseal)
     configure_file(flatpak/app.desktop.in "${CMAKE_BINARY_DIR}/${PAGISEAL_APP_ID}.desktop" @ONLY)
     configure_file(flatpak/app.metainfo.xml.in "${CMAKE_BINARY_DIR}/${PAGISEAL_APP_ID}.metainfo.xml" @ONLY)
@@ -254,7 +276,8 @@ enable_testing()
 add_executable(core_test tests/core_test.cpp)
 target_link_libraries(core_test PRIVATE pagiseal_core OpenSSL::Crypto)
 target_compile_definitions(core_test PRIVATE
-  FONT_DIR="${CMAKE_SOURCE_DIR}/resources/fonts" TESSDATA_DIR="${CMAKE_SOURCE_DIR}/resources/tessdata" SAMPLE_DIR="${CMAKE_SOURCE_DIR}/tests/samples")
+  FONT_DIR="${CMAKE_SOURCE_DIR}/resources/fonts" TESSDATA_DIR="${CMAKE_SOURCE_DIR}/resources/tessdata"
+  HANDWRITING_DIR="${CMAKE_SOURCE_DIR}/resources/handwriting" ONNXRUNTIME_LIBRARY="${ONNXRUNTIME_LIBRARY}" SAMPLE_DIR="${CMAKE_SOURCE_DIR}/tests/samples")
 add_test(NAME core_test COMMAND core_test)
 
 if(PAGISEAL_BUILD_APP)

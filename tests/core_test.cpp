@@ -5,6 +5,7 @@
 #include "core/pdf/Form.h"
 #include "core/pdf/Guard.h"
 #include "core/pdf/Images.h"
+#include "core/pdf/HandReader.h"
 #include "core/pdf/Ocr.h"
 #include "core/pdf/Pages.h"
 #include "core/pdf/Redact.h"
@@ -12,6 +13,7 @@
 #include "core/pdf/TextEditor.h"
 #include "core/pdf/TextSearch.h"
 
+#include <algorithm>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
 #include <openssl/ts.h>
@@ -1235,6 +1237,91 @@ static void testLongTermSignature(Context& context)
     EVP_PKEY_free(clockKey);
 }
 
+static void testHandReader(Context& context)
+{
+    std::puts("手書きの文字を読む部品");
+    // 読む順番：見出しのあとに 2 段組み。縦書きは右から
+    const auto at = [](float x0, float y0, float x1, float y1) { return TextBox{(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, 0}; };
+    const std::vector<TextBox> columns = {at(300, 100, 500, 120), at(0, 160, 200, 180), at(300, 130, 500, 150), at(0, 100, 200, 120), at(300, 160, 500, 180), at(0, 0, 500, 40), at(0, 130, 200, 150)};
+    CHECK((readingOrder(columns, false) == std::vector<size_t>{5, 3, 6, 1, 0, 2, 4}));
+    const std::vector<TextBox> row = {at(200, 2, 300, 22), at(0, 0, 90, 20), at(0, 18, 300, 38)}; // 少し重なる 2 行
+    CHECK((readingOrder(row, false) == std::vector<size_t>{1, 0, 2}));
+    const std::vector<TextBox> tall = {at(0, 0, 20, 300), at(40, 0, 60, 300), at(80, 0, 100, 300)};
+    CHECK((readingOrder(tall, true) == std::vector<size_t>{2, 1, 0}));
+    CHECK(readingOrder({}, false).empty());
+
+    const auto reader = std::make_shared<HandReader>(HANDWRITING_DIR, ONNXRUNTIME_LIBRARY);
+    const auto scanOf = [&](const char* name, double turn) {
+        const Document original(context, fs::path(SAMPLE_DIR) / name);
+        const Image page = original.render(0, 200);
+        fz_context* c = context.get();
+        PixmapHandle pix(c);
+        BufferHandle png(c);
+        guard(c, [&] {
+            pix.ref() = fz_new_pixmap(c, fz_device_rgb(c), page.width, page.height, nullptr, 0);
+            std::copy(page.rgb.begin(), page.rgb.end(), pix->samples);
+            if (turn != 0) {
+                fz_pixmap* turned = fz_deskew_pixmap(c, pix.get(), turn, FZ_DESKEW_BORDER_MAINTAIN);
+                fz_drop_pixmap(c, pix.get());
+                pix.ref() = turned;
+            }
+            png.ref() = fz_new_buffer_from_pixmap_as_png(c, pix.get(), fz_default_color_params);
+        });
+        auto scan = std::make_unique<Document>(context);
+        const float k = 72.f / 200;
+        insertImagePage(*scan, 0, {png->data, png->data + png->len}, {float(page.width) * k, float(page.height) * k});
+        return scan;
+    };
+    OcrOptions options;
+    options.data = TESSDATA_DIR;
+    options.hand = reader;
+    options.style = OcrStyle::Handwritten;
+    for (const double turn : {0.0, 2.0}) {
+        const auto scan = scanOf("contract.pdf", turn);
+        int last = 0;
+        const OcrPage page = recognize(*scan, 0, options, [&](int p) { last = std::max(last, p); return true; });
+        CHECK(page.confidence() > 80 && last > 50);
+        addRecognizedText(*scan, {{0, page}}, fs::path(FONT_DIR) / "BIZUDGothic-Regular.ttf");
+        CHECK(scan->pageText(0).find("業務委託契約書") != std::string::npos);
+        CHECK(recognize(*scan, 0, options, [](int) { return false; }).words.empty()); // 中止
+    }
+    {
+        const auto scan = scanOf("vertical.pdf", 0);
+        const OcrPage page = recognize(*scan, 0, options);
+        const auto upright = std::count_if(page.words.begin(), page.words.end(), [](const OcrWord& w) { return w.vertical; });
+        CHECK(!page.words.empty() && size_t(upright) * 2 > page.words.size());
+        for (size_t i = 1; i < page.words.size(); ++i)
+            CHECK(page.words[i].line >= page.words[i - 1].line);
+    }
+    {
+        // きれいな印刷は、自動でも印刷の文字として読む
+        const auto scan = scanOf("contract.pdf", 0);
+        options.style = OcrStyle::Printed;
+        const OcrPage printed = recognize(*scan, 0, options);
+        options.style = OcrStyle::Automatic;
+        const OcrPage both = recognize(*scan, 0, options);
+        std::string a, b;
+        for (const OcrWord& w : printed.words)
+            a += w.text;
+        for (const OcrWord& w : both.words)
+            b += w.text;
+        CHECK(b.find("業務委託契約書") != std::string::npos && b.size() * 10 > a.size() * 9);
+        options.japanese = false; // 英語だけ
+        options.style = OcrStyle::Handwritten;
+        for (const OcrWord& w : recognize(*scan, 0, options).words)
+            CHECK(std::all_of(w.text.begin(), w.text.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x80; }));
+    }
+    const std::vector<unsigned char> white(200 * 300, 255);
+    CHECK(reader->find({white.data(), 200, 300, 200}).empty());
+    bool failed = false;
+    try {
+        HandReader(SAMPLE_DIR, ONNXRUNTIME_LIBRARY);
+    } catch (const std::exception&) {
+        failed = true;
+    }
+    CHECK(failed);
+}
+
 static void testOcr(Context& context)
 {
     std::puts("文字認識：画像のページを検索できるようにする");
@@ -1535,6 +1622,7 @@ int main()
     testLongTermSignature(context);
     testVertical(context);
     testOcr(context);
+    testHandReader(context);
     context.setJapaneseFontFolder(FONT_DIR);
     testJapaneseFont(context);
     editAndCheck(context, "not-embedded.pdf", 0, "東京都", "福岡県", "電話番号");

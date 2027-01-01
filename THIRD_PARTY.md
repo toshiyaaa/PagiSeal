@@ -9,6 +9,9 @@ PagiSeal は AGPL-3.0-or-later（`LICENSE`）で公開する。
 | HarfBuzz（MuPDF に同梱のもの。`pagiseal_fontkit` にも使う） | 13.0.1 | MIT | https://harfbuzz.github.io/ |
 | Leptonica（MuPDF に同梱のもの） | 1.87.0 | BSD-2-Clause | http://www.leptonica.org/ |
 | 文字認識のデータ（日本語・日本語の縦書き・英語） | tessdata_fast | Apache-2.0（`resources/tessdata/LICENSE`） | https://github.com/tesseract-ocr/tessdata_fast |
+| 手書きの文字認識：文字の場所を見つけるモデル | PP-OCRv6_tiny_det | Apache-2.0（`resources/handwriting`） | https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx |
+| 手書きの文字認識：文字を読み取るモデル（国立国会図書館 NDLOCR-Lite。8 ビットに変換） | parseq-ndl-24x384-50-tiny | CC BY 4.0（`resources/handwriting/SOURCES.txt`） | https://github.com/ndl-lab/ndlocr-lite |
+| ONNX Runtime（使い方の記録を送る機能を外してビルド） | 1.32.0 | MIT（`resources/licenses/onnxruntime`） | https://github.com/microsoft/onnxruntime |
 | OpenSSL（libcrypto） | 3.2 以上 | Apache-2.0 | https://www.openssl.org/ |
 | Qt（Widgets・Svg・PrintSupport・Network・TextToSpeech） | 6.8 以上 | LGPL-3.0（動的リンク） | https://www.qt.io/ |
 | BIZ UDゴシック（Regular・Bold） | Google Fonts 版 | OFL-1.1（`resources/fonts/BIZUDGothic-OFL.txt`） | https://github.com/googlefonts/morisawa-biz-ud-gothic |

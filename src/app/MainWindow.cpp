@@ -13,6 +13,7 @@
 #include "app/OcrTools.h"
 #include "app/SignTools.h"
 #include "app/FormTools.h"
+#include "app/ImageFile.h"
 #include "app/MarkBar.h"
 #include "app/OutlinePanel.h"
 #include "app/PageActions.h"
@@ -32,6 +33,7 @@
 #include "app/ToolStrip.h"
 #include "app/ToolbarDialog.h"
 #include "app/Setup.h"
+#include "platform/OfficeConverter.h"
 
 #include <QDateTime>
 #include <QActionGroup>
@@ -48,6 +50,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPointer>
+#include <QProcess>
 #include <QPushButton>
 #include <QSettings>
 #include <QStackedWidget>
@@ -115,6 +119,7 @@ MainWindow::MainWindow(const pdf::Context& context) : m_context(context)
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
         updateState();
         setMode(m_mode); // 今のタブの種類を、切り替えた先の紙面にも合わせる
+        QTimer::singleShot(200, this, &MainWindow::checkOutside);
     });
 
     m_noticeLabel = new QLabel;
@@ -178,6 +183,7 @@ MainWindow::~MainWindow()
 // ---- 複数のウィンドウ
 
 QList<MainWindow*> MainWindow::s_windows;
+QStringList MainWindow::s_closed;
 
 MainWindow* MainWindow::latest() { return s_windows.isEmpty() ? nullptr : s_windows.last(); }
 
@@ -211,9 +217,9 @@ void MainWindow::openLater(const QStringList& files)
         return;
     }
     timer->stop();
-    for (const QString& file : std::exchange(waiting, {}))
-        if (MainWindow* window = latest())
-            window->openFile(file);
+    const QStringList now = std::exchange(waiting, {});
+    if (MainWindow* window = latest(); window && !now.isEmpty())
+        window->openFiles(now);
 }
 
 MainWindow* MainWindow::newWindow()
@@ -286,6 +292,9 @@ void MainWindow::showTabMenu(int index, const QPoint& position)
     const QAction* left = add(tr("左へ動かす"), index > 0);
     const QAction* right = add(tr("右へ動かす"), index < m_tabs->count() - 1);
     menu.addSeparator();
+    const QAction* folder = add(tr("ファイルのあるフォルダを開く"), true, theme::icon("search-folder"));
+    const QAction* copyPath = add(tr("ファイルの場所をコピー"), true, theme::icon("copy"));
+    menu.addSeparator();
     const QAction* close = add(tr("閉じる"), true);
     const QAction* others = add(tr("ほかのタブをすべて閉じる"), m_tabs->count() > 1);
     const QAction* chosen = menu.exec(position);
@@ -298,6 +307,10 @@ void MainWindow::showTabMenu(int index, const QPoint& position)
         moveTab(tab, window);
     else if (chosen == left || chosen == right)
         m_tabs->tabBar()->moveTab(now, now + (chosen == left ? -1 : 1));
+    else if (chosen == folder)
+        showFolder(tab->path());
+    else if (chosen == copyPath)
+        copyToClipboard(QDir::toNativeSeparators(tab->path()));
     else if (chosen == close)
         closeTab(now);
     else if (chosen == others)
@@ -408,6 +421,9 @@ void MainWindow::buildActions()
             moveTab(t);
     });
     m_combine = addAction(tr("PDF と画像をまとめる…"), {}, {}, [this] { combineFiles({}); });
+    m_reopen = addAction(tr("閉じたタブをもう一度開く"), {}, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), [this] { reopenClosed(); });
+    m_reload = addAction(tr("ファイルを読み直す"), {}, QKeySequence(Qt::CTRL | Qt::Key_R), [this] { reloadCurrent(); });
+    m_showFolder = addAction(tr("ファイルのあるフォルダを開く"), {}, {}, tab([this](DocumentTab* t) { showFolder(t->path()); }));
 
     m_copy = addAction(tr("コピー"), {}, QKeySequence::Copy, view([](V v) { v->copySelection(); }));
     m_selectPage = addAction(tr("このページの文字をすべて選択"), {}, QKeySequence::SelectAll, view([](V v) { v->selectPageText(); }));
@@ -533,7 +549,8 @@ void MainWindow::buildActions()
         m_icons.emplace_back(m_spreads->actions()[i], spreadLooks[i].first);
     }
 
-    m_fromOffice = makeTool(tr("Word・Excel などを PDF にする…"), {}, {}, officeToPdf, false);
+    m_blankPdf = makeTool(tr("白紙の PDF を作る…"), {}, {}, blankPdf, false);
+    m_fromOffice = makeTool(tr("Word・Excel などを PDF にする…"), {}, {}, [](const ToolContext& t) { officeToPdf(t); }, false);
     m_clipboardToPdf = makeTool(tr("コピーした画像から PDF を作る…"), {}, {}, clipboardToPdf, false);
     m_convert = makeTool(tr("ほかの形式に変換…"), {}, {}, convertPdf);
     m_archive = makeTool(tr("長期保存用（PDF/A）で保存…"), {}, {}, saveArchive);
@@ -567,7 +584,7 @@ void MainWindow::buildActions()
     for (QAction* a : m_pages->actions())
         if (a)
             m_documentActions.push_back(a);
-    const auto others = {m_compress, m_web, m_protect, m_properties, m_addBookmark, m_print, m_saveAs, m_flatten, m_hand, m_close, m_selectPage, m_find, m_findNext, m_findPrevious, m_previous, m_next,
+    const auto others = {m_compress, m_web, m_protect, m_properties, m_addBookmark, m_reload, m_showFolder, m_print, m_saveAs, m_flatten, m_hand, m_close, m_selectPage, m_find, m_findNext, m_findPrevious, m_previous, m_next,
                          m_first, m_last, m_goTo, m_zoomIn, m_zoomOut, m_actual, m_fitWidth, m_fitPage, m_rotateRight,
                          m_rotateLeft, m_rightToLeft};
     m_documentActions.insert(m_documentActions.end(), others);
@@ -593,7 +610,8 @@ void MainWindow::nameTools()
           {m_web, "web", "web", tr("Web 用に保存")}, {m_archive, "archive", "archive", tr("長期保存用")}, {m_combine, "combine", "combine", tr("まとめる")},
           {m_fromOffice, "from-office", "from-office", tr("Office から PDF")}, {m_clipboardToPdf, "clipboard-pdf", "clipboard-pdf", tr("画像から PDF")},
           {m_convert, "convert", "convert", tr("ほかの形式に")}, {m_attachments, "attachments", "attachment", tr("添付ファイル")}, {m_properties, "properties"},
-          {m_close, "close", "close-file"}, {m_newWindow, "window-new", "window-new", tr("新しいウィンドウ")}, {m_toNewWindow, "window-move", "window-move", tr("別ウィンドウへ")}}},
+          {m_close, "close", "close-file"}, {m_blankPdf, "blank-pdf", "page-blank", tr("白紙から作る")}, {m_reopen, "reopen-tab", "reopen", tr("もう一度開く")},
+          {m_reload, "reload", "reload", tr("読み直す")}, {m_showFolder, "show-folder", "open", tr("フォルダを開く")}, {m_newWindow, "window-new", "window-new", tr("新しいウィンドウ")}, {m_toNewWindow, "window-move", "window-move", tr("別ウィンドウへ")}}},
         {tr("編集"),
          {{m_undo, "undo"}, {m_redo, "redo"}, {m_copy, "copy", "copy"}, {m_selectPage, "select-page", "select-all", tr("文字を全部選ぶ")}, {m_copyArea, "copy-area"}, {m_find, "find"},
           {m_findNext, "find-next", "find-next"}, {m_findPrevious, "find-previous", "find-previous"}, {m_searchFolder, "search-folder", "search-folder", tr("フォルダを検索")},
@@ -660,12 +678,14 @@ void MainWindow::buildMenus()
 {
     QMenu* file = menuBar()->addMenu(tr("ファイル(&F)"));
     file->addAction(m_open);
-    file->addActions({m_newWindow, m_toNewWindow});
     m_recentMenu = file->addMenu(tr("最近使ったファイル"));
+    file->addActions({m_reopen, m_reload, m_showFolder});
+    file->addSeparator();
+    file->addActions({m_newWindow, m_toNewWindow});
     file->addSeparator();
     file->addActions({m_save, m_saveAs, m_compress, m_web, m_archive});
     file->addSeparator();
-    file->addAction(m_combine);
+    file->addActions({m_blankPdf, m_combine});
     file->addActions({m_fromOffice, m_clipboardToPdf, m_convert});
     file->addSeparator();
     file->addActions({m_attachments, m_properties});
@@ -1198,7 +1218,19 @@ QWidget* MainWindow::buildWelcome()
     open->setFixedWidth(440);
     connect(open, &QPushButton::clicked, this, &MainWindow::chooseFiles);
     layout->addWidget(open, 0, Qt::AlignHCenter);
-    auto* hint = new QLabel(tr("この画面に PDF を置いても開けます"));
+    auto* makers = new QHBoxLayout;
+    makers->addStretch();
+    const std::pair<QString, std::function<void()>> ways[] = {{tr("写真や Word から作る"), [this] { chooseSources(); }}, {tr("白紙から作る"), [this] { m_blankPdf->trigger(); }}};
+    for (const auto& [text, run] : ways) {
+        auto* button = new QPushButton(text);
+        button->setMinimumWidth(215);
+        connect(button, &QPushButton::clicked, this, run);
+        makers->addWidget(button);
+    }
+    makers->addStretch();
+    makers->setSpacing(10);
+    layout->addLayout(makers);
+    auto* hint = new QLabel(tr("この画面に PDF や写真、Word などのファイルを置いても開けます"));
     hint->setAlignment(Qt::AlignHCenter);
     layout->addWidget(hint);
     layout->addSpacing(theme::kPadding);
@@ -1254,19 +1286,22 @@ void MainWindow::remember(const DocumentTab* tab)
         return;
     QSettings settings;
     QStringList files = settings.value("recent/files").toStringList();
-    QVariantMap pages = settings.value("recent/pages").toMap(), times = settings.value("recent/times").toMap();
+    QVariantMap pages = settings.value("recent/pages").toMap(), times = settings.value("recent/times").toMap(), views = settings.value("recent/views").toMap();
     files.removeAll(tab->path());
     files.prepend(tab->path());
     while (files.size() > kRecentLimit) {
         const QString old = files.takeLast();
         pages.remove(old);
         times.remove(old);
+        views.remove(old);
     }
     times[tab->path()] = QDateTime::currentDateTime();
     pages[tab->path()] = tab->view()->currentPage();
+    views[tab->path()] = tab->view()->look();
     settings.setValue("recent/files", files);
     settings.setValue("recent/pages", pages);
     settings.setValue("recent/times", times);
+    settings.setValue("recent/views", views);
 }
 
 // ---- ファイル
@@ -1274,9 +1309,31 @@ void MainWindow::remember(const DocumentTab* tab)
 void MainWindow::chooseFiles()
 {
     const QString folder = QSettings().value("window/folder").toString();
-    const QStringList files = QFileDialog::getOpenFileNames(this, tr("PDF を開く"), folder, tr("PDF ファイル (*.pdf)"));
+    openFiles(QFileDialog::getOpenFileNames(this, tr("PDF を開く"), folder, tr("PDF ファイル (*.pdf)")));
+}
+
+void MainWindow::chooseSources()
+{
+    const QStringList images = imageFilter().section(u'(', 1).chopped(1).split(u' '), documents = officeFilter().section(u'(', 1).chopped(1).split(u' ');
+    const QString all = tr("写真や文書") + " (" + (images + documents).join(u' ') + ')';
+    openFiles(QFileDialog::getOpenFileNames(this, tr("PDF にするファイルを選ぶ"), QSettings().value("window/folder").toString(), all + ";;" + imageFilter() + ";;" + officeFilter()));
+}
+
+// PDF はそのまま開き、画像と文書は PDF にしてから開く
+void MainWindow::openFiles(const QStringList& files)
+{
+    QStringList images, documents;
     for (const QString& file : files)
-        openFile(file);
+        if (isImageFile(file))
+            images << file;
+        else if (officeFor(file) != OfficeApp::None)
+            documents << file;
+        else
+            openFile(file);
+    if (!images.isEmpty())
+        combineFiles(images);
+    if (!documents.isEmpty())
+        officeToPdf(tools(), documents);
 }
 
 // 使い方ガイドを開く。利用者の書類ではないので、次に開くフォルダは変えない
@@ -1303,8 +1360,11 @@ void MainWindow::openFile(const QString& given)
 {
     const QFileInfo info(given);
     const QString path = info.absoluteFilePath();
-    if (showOpened(path))
+    if (showOpened(path)) {
+        if (MainWindow* window = latest())
+            window->checkOutside(); // 開いている PDF の上に新しく作ったときなど
         return;
+    }
     if (!info.isFile()) {
         QMessageBox::warning(this, tr("開けませんでした"), tr("ファイルが見つかりません。\n%1").arg(QDir::toNativeSeparators(path)));
         return;
@@ -1317,6 +1377,7 @@ DocumentTab* MainWindow::addTab(const QString& path)
 {
     auto* tab = new DocumentTab(m_context, path);
     tab->setStartPage(QSettings().value("recent/pages").toMap().value(path).toInt());
+    tab->setStartLook(QSettings().value("recent/views").toMap().value(path).toString());
     adopt(tab);
     return tab;
 }
@@ -1392,7 +1453,9 @@ bool MainWindow::confirmClose(DocumentTab* tab)
 {
     if (tab->isOpen())
         tab->view()->finishInput();
-    // 入力を確定した直後の変更も数えるため、終わっている通知を先に受け取る
+    // 入力を確定した直後の変更は、まだ裏で反映している途中のことがある。終わるのを待ってから、変更の有無を調べる
+    if (tab->isOpen())
+        tab->perform([](pdf::Document&) {});
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     if (!tab->isModified())
         return true;
@@ -1413,11 +1476,119 @@ bool MainWindow::closeTab(int index)
     remember(tab);
     release(tab);
     m_tabs->removeTab(m_tabs->indexOf(tab));
+    noteClosed(tab->path());
     delete tab;
     for (MainWindow* window : std::as_const(s_windows))
         window->refreshWelcome();
     updateState();
     return true;
+}
+
+void MainWindow::noteClosed(const QString& path)
+{
+    if (path == guideFile())
+        return;
+    s_closed.removeAll(path);
+    s_closed.append(path);
+    while (s_closed.size() > kRecentLimit)
+        s_closed.removeFirst();
+}
+
+void MainWindow::reopenClosed()
+{
+    while (!s_closed.isEmpty()) {
+        const QString path = s_closed.takeLast();
+        if (!QFileInfo(path).isFile())
+            continue; // 閉じたあとに消えたか、名前が変わった
+        openFile(path);
+        return;
+    }
+    statusBar()->showMessage(tr("もう一度開けるタブはありません"), 4000);
+}
+
+// ファイルを読み直す。見ていた場所と見え方は、そのまま残す
+void MainWindow::reload(DocumentTab* tab)
+{
+    const int index = m_tabs->indexOf(tab);
+    if (index < 0 || tab->isBusy() || findChild<SlideShow*>())
+        return;
+    const QString path = tab->path();
+    if (!QFileInfo(path).isFile()) {
+        QMessageBox::warning(this, tr("読み直す"), tr("ファイルが見つかりません。\n%1").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    m_reader->stop();
+    auto* fresh = new DocumentTab(m_context, path);
+    if (tab->isOpen()) {
+        fresh->setStartPage(tab->view()->currentPage());
+        fresh->setStartLook(tab->view()->look());
+    }
+    if (tab == currentTab()) {
+        m_markBar->setView(nullptr);
+        m_editBar->setView(nullptr);
+    }
+    release(tab);
+    m_tabs->removeTab(index);
+    delete tab;
+    adopt(fresh);
+    m_tabs->tabBar()->moveTab(m_tabs->indexOf(fresh), index);
+}
+
+// 今のタブのファイルを、ほかのアプリが書き換えていたら、読み直すか聞く。同じ変更については 1 度だけ
+void MainWindow::checkOutside()
+{
+    const QPointer<DocumentTab> tab = currentTab();
+    if (!tab || !tab->isOpen() || tab->isBusy() || QApplication::activeModalWidget() || findChild<SlideShow*>())
+        return;
+    if (!tab->changedOutside())
+        return;
+    // 書き込んでいる途中のファイルは読まない。落ち着いてから、もう一度調べる
+    if (QFileInfo(tab->path()).lastModified().msecsTo(QDateTime::currentDateTime()) < 1000) {
+        QTimer::singleShot(1100, this, &MainWindow::checkOutside);
+        return;
+    }
+    if (!tab->askOutsideOnce())
+        return;
+    QMessageBox box(QMessageBox::Question, tr("読み直す"),
+                    tr("「%1」は、開いたあとに、ほかのアプリで変更されています。\n新しい内容を読み直しますか？").arg(QFileInfo(tab->path()).fileName())
+                        + (tab->isModified() ? tr("\n\n読み直すと、PagiSeal でまだ保存していない変更は失われます。") : QString()),
+                    QMessageBox::NoButton, this);
+    const QPushButton* yes = box.addButton(tr("読み直す"), QMessageBox::AcceptRole);
+    QPushButton* no = box.addButton(tr("このまま見る"), QMessageBox::RejectRole);
+    box.setEscapeButton(no);
+    if (tab->isModified())
+        box.setDefaultButton(no);
+    box.exec();
+    if (tab && box.clickedButton() == yes)
+        reload(tab);
+}
+
+// 利用者が自分で読み直すとき
+void MainWindow::reloadCurrent()
+{
+    DocumentTab* tab = currentTab();
+    if (!tab || !tab->isOpen())
+        return;
+    tab->view()->finishInput();
+    tab->perform([](pdf::Document&) {});
+    if (tab->isModified() && !confirm(this, tr("読み直す"), tr("まだ保存していない変更は失われます。ファイルを読み直しますか？"), tr("読み直す")))
+        return;
+    reload(tab);
+}
+
+// エクスプローラーなどで、ファイルのある場所を開く
+void MainWindow::showFolder(const QString& path)
+{
+#ifdef Q_OS_WIN
+    if (QFileInfo::exists(path)) {
+        QProcess explorer;
+        explorer.setProgram("explorer.exe");
+        explorer.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path))); // 名前に空白やカンマがあっても、正しく渡す
+        if (explorer.startDetached())
+            return;
+    }
+#endif
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 
 bool MainWindow::save(DocumentTab* tab, bool askName)
@@ -1505,7 +1676,8 @@ void MainWindow::combineFiles(const QStringList& files)
     dialog.addFiles(files);
     if (dialog.exec() != QDialog::Accepted)
         return;
-    QString path = QFileDialog::getSaveFileName(this, tr("まとめた PDF を保存"), QSettings().value("window/folder").toString() + '/' + tr("まとめ") + ".pdf", tr("PDF ファイル (*.pdf)"));
+    const QString folder = files.isEmpty() ? QSettings().value("window/folder").toString() : QFileInfo(files[0]).absolutePath();
+    QString path = QFileDialog::getSaveFileName(this, tr("まとめた PDF を保存"), folder + '/' + (files.size() == 1 ? QFileInfo(files[0]).completeBaseName() : tr("まとめ")) + ".pdf", tr("PDF ファイル (*.pdf)"));
     if (path.isEmpty())
         return;
     if (QFileInfo(path).suffix().isEmpty())
@@ -1839,8 +2011,11 @@ void MainWindow::closeEvent(QCloseEvent* event)
             event->ignore();
             return;
         }
-    for (int i = m_tabs->count() - 1; i >= 0; --i)
-        remember(static_cast<DocumentTab*>(m_tabs->widget(i)));
+    for (int i = m_tabs->count() - 1; i >= 0; --i) {
+        const auto* tab = static_cast<DocumentTab*>(m_tabs->widget(i));
+        remember(tab);
+        noteClosed(tab->path());
+    }
     if (!isFullScreen())
         QSettings().setValue("window/geometry", saveGeometry());
     event->accept();
@@ -1854,6 +2029,7 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 
 void MainWindow::dropEvent(QDropEvent* event)
 {
+    QStringList files;
     for (const QUrl& url : event->mimeData()->urls())
         if (url.isLocalFile()) {
             // 紙面に落とした画像は、その場所に貼る
@@ -1865,9 +2041,11 @@ void MainWindow::dropEvent(QDropEvent* event)
                 QMessageBox::warning(this, tr("画像を貼る"), QString::fromUtf8(e.what()));
                 continue;
             }
-            openFile(url.toLocalFile());
+            files << url.toLocalFile();
         }
     event->acceptProposedAction();
+    if (!files.isEmpty()) // 設定の画面を出している間、ファイルを引いてきたアプリを待たせない
+        QTimer::singleShot(0, this, [this, files] { openFiles(files); });
 }
 
 void MainWindow::changeEvent(QEvent* event)
@@ -1876,6 +2054,8 @@ void MainWindow::changeEvent(QEvent* event)
         refreshIcons();
     if (event->type() == QEvent::ActivationChange && isActiveWindow() && s_windows.removeAll(this) > 0)
         s_windows.append(this);
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && m_panel)
+        QTimer::singleShot(200, this, &MainWindow::checkOutside);
     if (event->type() == QEvent::WindowStateChange && m_panel)
         setChromeVisible();
     QMainWindow::changeEvent(event);

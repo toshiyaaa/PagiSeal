@@ -55,6 +55,8 @@ public:
     void showSearch();
     void findStep(int direction);
     void setStartPage(int page) { m_startPage = page; }
+    void setStartLook(const QString& look) { m_startLook = look; } // 前に見ていたときの、拡大率や並べ方
+    bool askOutsideOnce(); // 外で変わったことを、まだ聞いていなければ true
 
 signals:
     void opened();
@@ -89,6 +91,8 @@ private:
     QTimer m_backupTimer;
     std::shared_ptr<const DocumentInfo> m_info;
     int m_startPage = 0;
+    QString m_startLook;
+    QDateTime m_askedTime;
     int m_searchId = 0;
     std::vector<int> m_viewThumbnails;
     std::vector<int> m_requested;

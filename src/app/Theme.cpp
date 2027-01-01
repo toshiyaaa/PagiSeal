@@ -12,6 +12,8 @@
 #include <QStyleHints>
 #include <QSvgRenderer>
 
+#include <cmath>
+
 namespace pagiseal::app::theme {
 
 namespace {
@@ -166,6 +168,17 @@ QTabBar { background: transparent; }
 QTabBar::tab { background: transparent; color: @muted; padding: 7px 12px; border: none; border-bottom: 3px solid transparent; }
 QTabBar::tab:hover { background: @hover; }
 QTabBar::tab:selected { color: @text; border-bottom-color: @accent; }
+/* 開いている PDF のタブ。形と大きさは変えず、仕切りの線と色だけで見分けやすくする */
+QTabBar#documentTabs::tab { color: @soft; border-right: 1px solid @thumb; padding-right: 11px; }
+QTabBar#documentTabs::tab:last, QTabBar#documentTabs::tab:only-one { border-right-color: transparent; }
+QTabBar#documentTabs::tab:selected { background: @tint; color: @text; }
+QTabBar#documentTabs::scroller { width: 34px; }
+QTabBar#documentTabs QToolButton { background: @raised; border: 1px solid @thumb; padding: 0; }
+QTabBar#documentTabs QToolButton:hover { background: @hover; }
+QTabBar#documentTabs QToolButton::left-arrow { image: url(:/icons/chevron-left-@tone.svg); width: 18px; height: 18px; }
+QTabBar#documentTabs QToolButton::right-arrow { image: url(:/icons/chevron-right-@tone.svg); width: 18px; height: 18px; }
+QTabBar#documentTabs QToolButton::left-arrow:disabled { image: url(:/icons/chevron-left-faded.svg); }
+QTabBar#documentTabs QToolButton::right-arrow:disabled { image: url(:/icons/chevron-right-faded.svg); }
 QTabBar#modeTabs::tab { padding: 9px 20px; border: none; border-top: 3px solid transparent; }
 QTabBar#modeTabs::tab:selected { background: @raised; color: @accent; border-top-color: @accent; }
 QTabWidget#sideTabs QTabBar::tab { padding: 7px 6px; }
@@ -209,7 +222,12 @@ QSplitter::handle { background: @line; }
 QHeaderView::section { background: @raised; color: @text; border: none; border-right: 1px solid @line; padding: 6px; }
 )");
     const QString faded = isDark() ? QStringLiteral("#73757E") : QStringLiteral("#8A969B");
+    const auto mix = [](const QColor& a, const QColor& b, double part) { // a に b を part の割合で混ぜる
+        const auto one = [part](int x, int y) { return int(std::lround(x + (y - x) * part)); };
+        return QColor(one(a.red(), b.red()), one(a.green(), b.green()), one(a.blue(), b.blue())).name();
+    };
     const std::pair<const char*, QString> words[] = {
+        {"@soft", mix(c.mutedText, c.text, 0.5)}, {"@tint", mix(c.window, c.accent, 0.15)},
         {"@family", QApplication::font().family()}, {"@size", QString::number(QApplication::font().pointSizeF())},
         {"@bar", c.bar.name()}, {"@text", c.text.name()}, {"@hover", c.hover.name()}, {"@panel", c.panel.name()}, {"@line", c.line.name()},
         {"@chosen", c.chosen.name()}, {"@faded", faded}, {"@accent", c.accent.name()}, {"@raised", c.raised.name()}, {"@field", c.field.name()},

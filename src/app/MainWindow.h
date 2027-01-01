@@ -57,6 +57,8 @@ public:
     Mode mode() const { return m_mode; }
 
     void openFile(const QString& path);
+    void openFiles(const QStringList& files); // 画像と文書は、PDF にしてから開く
+    void reload(DocumentTab* tab);
     DocumentTab* currentTab() const;
     // 前回、閉じずに終わったものがあれば、復元するか聞く
     void offerRecovery();
@@ -99,6 +101,12 @@ private:
     void refreshIcons();
 
     void chooseFiles();
+    void chooseSources(); // PDF にする写真や文書を選ぶ
+    void noteClosed(const QString& path);
+    void reopenClosed();
+    void reloadCurrent();
+    void checkOutside();
+    void showFolder(const QString& path);
     bool closeTab(int index); // 取りやめたときは false
     bool confirmClose(DocumentTab* tab);
     bool save(DocumentTab* tab, bool askName);
@@ -132,6 +140,7 @@ private:
     DocumentTabs* m_tabs;
     QHash<DocumentTab*, QObject*> m_links; // タブとのつなぎ。消すと、すべて外れる
     static QList<MainWindow*> s_windows; // 使った順。最後が、いちばん新しい
+    static QStringList s_closed;         // 閉じたタブのファイル。最後が、いちばん新しい
     RecentList* m_recentList = nullptr;
     QMenu* m_recentMenu = nullptr;
     ToolStrip* m_top = nullptr;
@@ -177,6 +186,7 @@ private:
     Reader* m_reader;
     QAction* m_readAloud;
     QAction *m_hand, *m_showPanel, *m_repeat, *m_fold, *m_customize, *m_newWindow, *m_toNewWindow, *m_combine;
+    QAction *m_blankPdf, *m_reopen, *m_reload, *m_showFolder;
     QAction *m_stampText, *m_stampImage, *m_stampProfile, *m_seam;
     QAction *m_fromOffice, *m_clipboardToPdf, *m_convert, *m_archive, *m_attachments, *m_copyArea, *m_searchFolder, *m_replaceText, *m_insertImage, *m_insertLink, *m_rewrite;
     QAction *m_resizeSheets, *m_detectFields, *m_exportForm, *m_importForm, *m_mergeForm, *m_clearForm, *m_flattenForm;

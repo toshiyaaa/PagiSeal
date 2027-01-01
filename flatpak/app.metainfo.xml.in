@@ -14,7 +14,24 @@
   <url type="homepage">@PAGISEAL_HOMEPAGE@</url>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@PROJECT_VERSION@" date="2026-12-19">
+    <release version="@PROJECT_VERSION@" date="2027-01-01">
+      <description>
+        <p>手書きの文字も読み取れるようにし、PDF を作る方法と、開くときの便利な機能を加えました。</p>
+        <ul>
+          <li>文字認識で、手書きの文字も読めるようにした。すべてパソコンの中で処理する</li>
+          <li>白紙の PDF を作れるようにした（横の線・縦の線・方眼も選べる）</li>
+          <li>写真や Word などのファイルを、画面に置くだけで PDF にできるようにした</li>
+          <li>閉じたタブを、もう一度開けるようにした</li>
+          <li>前に見ていた大きさと並べ方で開くようにした</li>
+          <li>ほかのアプリで変わったファイルを、読み直せるようにした</li>
+          <li>ファイルのあるフォルダを開けるようにした</li>
+          <li>並んだタブの区切りと、タブを送る矢印を見やすくした</li>
+          <li>書き込んだ直後に閉じると、保存の確認が出ずに失われることがある不具合を修正</li>
+          <li>開いている PDF と同じ名前で作り直したとき、古い内容が表示される不具合を修正</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.0.5" date="2026-12-19">
       <description>
         <ul>
           <li>ARM64 の Windows 11 に対応</li>

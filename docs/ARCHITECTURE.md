@@ -8,6 +8,7 @@
 | PDF の処理 | MuPDF 1.28 系 | AGPLv3 | 描画、注釈、フォーム、署名、墨消し、暗号化、増分保存、取り消し履歴、内容の書き換えが 1 つにそろう |
 | 署名の暗号処理 | OpenSSL 3.2 以上 | Apache-2.0 | 証明書、CMS、タイムスタンプ、失効情報。Windows の証明書ストアを信頼の元にするため 3.2 以上 |
 | OCR | Tesseract 5 系 | Apache-2.0 | 日本語の横書き・縦書き。MuPDF のソースに入っているものを一緒にビルドして使う |
+| 手書きの OCR | ONNX Runtime 1.32、PP-OCRv6 tiny、NDLOCR-Lite の PARSeq | MIT、Apache-2.0、CC BY 4.0 | CPU だけで動く小さなモデル。使うときに初めて読み込む |
 | 読み上げ | Qt TextToSpeech | LGPLv3 | OS の音声を使う |
 | Office 文書の読み込み | Microsoft Office | 利用者のもの（同梱しない） | Office 文書 → PDF だけに使う。PC に入っているものに COM で頼む。Windows だけ |
 | 文字の配置と、フォントの切り出し | HarfBuzz | MIT | 縦書き用の字形、使う文字だけの埋め込み、可変フォントの太さの固定。MuPDF のソースに入っているものを `pagiseal_fontkit` として別にビルドする |
@@ -36,6 +37,7 @@ src/
       TextEditor TextSearch TextTidy 本文の編集、検索、文字の並びの整理
       FontEmbed                      フォントのファイルを PDF に入れる
       PageContent Convert Compare Ocr 段落と表の解析、変換、比較、文字認識
+      HandReader                     手書きの文字の場所を見つけて読む（ONNX Runtime。MuPDF は使わない）
     stamp/         印鑑のひな形、印影の自動生成、日時、注釈の図形（Qt Gui の図形だけを使う）
   fontkit/         フォントの読み取りと切り出し（HarfBuzz。C の関数だけを外に出す DLL）
   app/             画面。MainWindow > DocumentTab > PageView
@@ -201,6 +203,7 @@ PDF を Office の文書に変換してから PDF に戻すと、直していな
 - 信頼の元は、Windows は証明書ストア、Linux は OS の証明書。加えて、利用者が信頼した証明書
 - 署名したファイルの変更は、追記だけで保存する
 - 文字認識は、紙面を画像にし、傾き・影・汚れを直してから `jpn`・`jpn_vert`・`eng` のデータで読む。結果は見えない文字として紙面に重ねる
+- 手書きは `HandReader` が読む。自動（`OcrStyle::Automatic`）では、Tesseract の自信が 75 に満たない行だけを読み直し、自信が高くなったときに入れ替える。並びは `readingOrder` で決め直す
 
 ## 9. 安全
 

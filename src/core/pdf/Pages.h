@@ -15,7 +15,8 @@ namespace pagiseal::pdf {
 void arrangePages(Document& document, const std::vector<int>& order);
 void deletePages(Document& document, const std::vector<int>& pages);
 void rotatePages(Document& document, const std::vector<int>& pages, int degrees); // 時計回り
-void insertBlankPage(Document& document, int at, PageSize size);
+enum class Ruling { None, Across, Down, Grid }; // 紙の線：なし・横の線・縦の線・方眼
+void insertBlankPage(Document& document, int at, PageSize size, Ruling ruling = Ruling::None);
 // 画像（PNG・JPEG など）を 1 ページにする。sheet が空なら、画像の大きさのページにする
 void insertImagePage(Document& document, int at, const std::vector<unsigned char>& file, PageSize sheet);
 // ほかの PDF のページを at の位置に入れる。入力済みのフォームは紙面に焼き付ける（source が変わる）。

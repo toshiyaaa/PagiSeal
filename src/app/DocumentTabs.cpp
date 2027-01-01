@@ -12,6 +12,7 @@ DocumentTabs::DocumentTabs(QWidget* parent) : QTabWidget(parent)
     setDocumentMode(true);
     setTabsClosable(true);
     setMovable(true);
+    tabBar()->setObjectName("documentTabs"); // 色味だけ、ほかのタブと少し変える（Theme.cpp）
     tabBar()->installEventFilter(this);
 }
 

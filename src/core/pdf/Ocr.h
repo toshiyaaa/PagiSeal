@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 
 namespace pagiseal::pdf {
@@ -24,6 +25,11 @@ struct OcrPage {
     float confidence() const;
 };
 
+class HandReader;
+
+// 読む文字の種類。自動では、印刷の文字を先に読み、うまく読めないところだけを手書きとして読む
+enum class OcrStyle { Automatic, Printed, Handwritten };
+
 enum class OcrDirection { Automatic, Horizontal, Vertical };
 
 struct OcrOptions {
@@ -33,6 +39,8 @@ struct OcrOptions {
     bool deskew = true;
     bool clean = true; // 影・薄い文字・小さな汚れを補正してから読む
     int dpi = 0; // 読み取る細かさ。0 なら自動
+    OcrStyle style = OcrStyle::Automatic;
+    std::shared_ptr<HandReader> hand; // 手書きを読む部品。なければ、印刷の文字として読む
 };
 
 // 1 ページを読み取る。progress は 0〜100 を受け取り、false を返すと中止して空の結果になる

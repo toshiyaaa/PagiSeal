@@ -28,6 +28,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace pagiseal::app {
 
@@ -241,6 +242,12 @@ bool DocumentTab::changedOutside() const
     return file.exists() && (file.lastModified() != m_fileTime || file.size() != m_fileSize);
 }
 
+bool DocumentTab::askOutsideOnce()
+{
+    const QDateTime time = QFileInfo(m_path).lastModified();
+    return std::exchange(m_askedTime, time) != time;
+}
+
 void DocumentTab::backUp()
 {
     if (!isModified())
@@ -378,6 +385,7 @@ void DocumentTab::showDocument(std::shared_ptr<const DocumentInfo> info)
     m_outline->setOutline(m_info->outline);
     setCurrentWidget(m_splitter);
     m_view->setDocument(m_worker, m_info);
+    m_view->setLook(m_startLook);
     if (m_startPage > 0 && m_startPage < m_view->pageCount())
         m_view->goToPage(m_startPage);
     m_view->setFocus();
