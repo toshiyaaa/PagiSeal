@@ -20,7 +20,7 @@ PDF を見る、書き込む、印鑑を押す、直す、まとめる、守る�
 | ページの整理 | 並べ替え、回転、分割、結合、ページ番号、透かし、余白 |
 | 守る | 黒塗りしてデータごと消す、隠れた情報の削除、パスワード、電子署名と検証 |
 | 変換 | Word・Excel・PowerPoint・画像・テキスト・CSV への書き出し、画像から PDF、白紙の PDF、Office 文書から PDF（Windows 版だけ。Microsoft Office が必要） |
-| そのほか | 紙を読み取った PDF の文字認識（日本語・英語、印刷と手書き）、サイズを小さくする、Web 用の最適化、PDF/A |
+| そのほか | 紙を読み取った PDF の文字認識（日本語・英語。手書きの文字は、内蔵の AI（ローカル AI）がパソコンの中だけで読み取り、外部への送信なし）、サイズを小さくする、Web 用の最適化、PDF/A |
 
 確かめていないことは [DEVELOPMENT.md](DEVELOPMENT.md) の「確かめていないこと」にあります。
 
@@ -44,6 +44,6 @@ PagiSeal © 2026 TOSHIYA INOUE。[GNU Affero General Public License version 3](L
 
 ## In English
 
-PagiSeal is a free, open-source PDF application for Windows 11 (x64 and ARM64) and Linux (x86_64, Flatpak). It views, annotates, stamps (Japanese-style seals), edits, organizes, converts, OCRs, redacts, encrypts and signs PDF files, with horizontal and vertical Japanese text input. Documents are processed on your PC and are never uploaded. The user interface and the guide are in Japanese only.
+PagiSeal is a free, open-source PDF application for Windows 11 (x64 and ARM64) and Linux (x86_64, Flatpak). It views, annotates, stamps (Japanese-style seals), edits, organizes, converts, OCRs, redacts, encrypts and signs PDF files, with horizontal and vertical Japanese text input. OCR includes a small built-in AI that reads handwriting and runs entirely on your PC, sending nothing out. Documents are processed on your PC and are never uploaded. The user interface and the guide are in Japanese only.
 
 Download: https://apps.fhs.co.jp/pagiseal/ — License: AGPL-3.0-or-later.
